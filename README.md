@@ -127,8 +127,8 @@ the colour hold and `tools/qa.py`, which fails a cut for the faults upstream has
 before.
 
 Upstream's rules on retouching: conventional tools only. A generative model may fill only a
-small, masked spot of damage, and the PR must say so. Keep PRs to one to three birds, and
-claim the species in an upstream issue first.
+small, masked spot of damage, and the PR must say so. Keep PRs to at most five birds, one
+open at a time, and claim the species in an upstream issue first.
 
 ## Your local state
 
