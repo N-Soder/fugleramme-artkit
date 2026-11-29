@@ -43,7 +43,7 @@ source record ─▶ ✋ source approve ─▶ fetch ─▶ cutout ─▶ import
 | `review build` / `approve` ✋ | Builds upstream's comparison and e-ink previews; a person signs off. |
 
 `fugart ui` puts all of this on one local page per bird, with the evidence for each gate
-and buttons for the human decisions.
+and, at the top of the page, the decision the step is waiting on.
 
 **Not built yet:** batch validation and PR preparation. For now you run upstream's tests and
 open the PR yourself.
