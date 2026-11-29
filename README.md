@@ -45,6 +45,22 @@ source record ─▶ ✋ source approve ─▶ fetch ─▶ cutout ─▶ import
 `fugart ui` puts all of this on one local page per bird, with the evidence for each gate
 and, at the top of the page, the decision the step is waiting on.
 
+![The source step in fugart ui for the New Holland Honeyeater](docs/images/ui-source-step.jpg)
+
+*The source step for a New Holland Honeyeater from a Western Australia batch: the approval
+at the top, the plate on the left, its source record and evidence on the right.*
+
+![The scan crop, the vignette cut on the frame's paper, and the same cut on blue](docs/images/cut-stages.jpg)
+
+*The same bird cut. The scan's sky wash, gutter shadow and show-through text are gone; the
+whole drawn vignette is kept and the page is retoned to the frame's paper. On blue you can
+see the edge of the cut.*
+
+![A close-up of the scan beside the same spot on the finished plate](docs/images/cut-closeup.jpg)
+
+*Before anyone is shown a cut, the agent checks full-size close-ups like this one against
+the scan.*
+
 **Not built yet:** batch validation and PR preparation. For now you run upstream's tests and
 open the PR yourself.
 
