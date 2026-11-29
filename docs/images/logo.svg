@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="72" viewBox="0 0 400 72" role="img" aria-label="fugart: missing plates for Fugleramme">
+<style>
+.fa{--paper:#f0ece5;--sheet:#faf8f4;--ink:#26221d;--ink2:#5c554b;--ink3:#8d857a;--rule:#ddd6ca;--ochre:#9a6b12;--ochrebg:#f3e7c8;--moss:#4f6b3c;--mossbg:#e3ead9}
+@media (prefers-color-scheme:dark){.fa{--paper:#1d1b18;--sheet:#26231f;--ink:#ece6dc;--ink2:#b9b1a4;--ink3:#8a8378;--rule:#3a362f;--ochre:#d9ad57;--ochrebg:#3a3020;--moss:#9cbc83;--mossbg:#2b3424}}
+.w{font:600 40px "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;fill:var(--ink)}
+.t{font:italic 17px "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;fill:var(--ink3)}
+</style>
+<g class="fa">
+<rect x="4" y="8" width="56" height="56" rx="7" fill="var(--sheet)" stroke="var(--ink)" stroke-width="2.5"/>
+<rect x="10" y="14" width="44" height="44" rx="2" fill="none" stroke="var(--rule)" stroke-width="1"/>
+<path d="M16 50 L48 41" stroke="var(--ink2)" stroke-width="1.8" stroke-linecap="round"/>
+<path d="M19 45 C20 37 25 32 32 32 C34 28 39 27 42 30 L49 31 L42 33 C41 39 36 44 28 45 L19 51 Z" fill="var(--ink)"/>
+<path d="M25 39 C28 36 33 36 36 38 C33 41 29 42 25 39 Z" fill="var(--ochre)"/>
+<circle cx="39" cy="30.6" r="1.2" fill="var(--sheet)"/>
+<text class="w" x="76" y="46">fugart</text>
+<text class="t" x="200" y="45">missing plates for Fugleramme</text>
+</g></svg>
