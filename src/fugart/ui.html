@@ -82,6 +82,27 @@ main { overflow: auto; padding: 28px 36px 60px; }
 .steps button.current { color: var(--ochre); background: var(--ochre-bg); }
 .steps button.on { box-shadow: inset 0 -3px 0 var(--ink); color: var(--ink); }
 
+/* The step's decision sits right under the step tabs, so it is the first thing on the page. */
+.decide { border: 1px solid var(--rule); border-radius: 10px; padding: 12px 18px; margin: 0 0 22px; background: var(--sheet); }
+.decide.ask { border: 2px solid var(--ochre); background: var(--ochre-bg); padding: 14px 18px; }
+.decide.ok { border-color: var(--moss); background: var(--moss-bg); }
+.decide.none { color: var(--ink-3); font-size: 13px; padding: 9px 16px; }
+.decide .head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.decide .head b { font: 600 15px var(--sans); color: var(--ink); }
+.decide.none .head b { font: inherit; color: var(--ink-2); }
+.decide p { margin: 6px 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.decide .form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: end; margin-top: 10px; }
+.decide .form textarea { display: block; min-height: 46px; background: var(--sheet); }
+.decide .form label.tick { margin: 8px 0 0; color: var(--ink); font-weight: 500; }
+.decide .form .act { display: flex; flex-direction: column; gap: 6px; align-items: stretch; max-width: 220px; }
+.decide .form .act.inline { flex-direction: row; flex-wrap: wrap; align-items: center; max-width: none; }
+.decide .btn.go { padding: 9px 18px; }
+.pill.ask { background: var(--ochre); color: var(--sheet); font-weight: 600; }
+.facts { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 18px; }
+.facts dt { font-size: 12px; }
+.long { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule-2); font-size: 13px; }
+.long h4 { font: 12px var(--sans); color: var(--ink-3); margin: 0 0 2px; }
+.card .long p { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 90ch; }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
 .panel.wide { grid-template-columns: 1fr; }
 .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
@@ -161,10 +182,14 @@ pre.body { white-space: pre-wrap; font: 13px/1.55 var(--mono); background: var(-
 .toast.err { background: var(--rust); color: #fff; }
 
 @media (max-width: 900px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; height: auto; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; height: auto; }
   nav { border-right: 0; border-bottom: 1px solid var(--rule); }
   main { padding: 20px 16px 60px; }
   .panel { grid-template-columns: 1fr; }
+  .decide .form { grid-template-columns: 1fr; }
+  .decide .form .act { margin-top: 10px; }
+  .steps { flex-wrap: wrap; }
+  .steps button { flex: 1 0 33%; border-bottom: 1px solid var(--rule); }
   header { flex-wrap: wrap; height: auto; padding: 10px 16px; }
 }
 </style>
@@ -326,43 +351,71 @@ function wireFeedback(b, gate) {
   }, "Note queued for the agent.");
 }
 
+// The decision for the step on show, placed under the step tabs. kind: "ask" (needs your
+// tick now), "ok" (decided), "wait" (nothing to decide yet), "none" (no human gate here).
+const DECIDE = { ask: ["ask", "Needs you"], ok: ["ok", "Done"], wait: ["", "Not yet"] };
+function decision(kind, title, body = "") {
+  const [pill, label] = DECIDE[kind] || [];
+  return `<section class="decide ${kind}" id="decide" aria-label="Decision for this step">
+    <div class="head">${label ? `<span class="pill ${pill}">${label}</span>` : ""}<b>${title}</b></div>${body}</section>`;
+}
+const when = (at) => esc(String(at || "").slice(0, 16).replace("T", " "));
+// Approvals are recorded under the Reviewer field; the name is shown beside each button.
+const signedAs = () => $("#who").value.trim() || "no name yet: fill in Reviewer, top right";
+function approvalForm(what, tick, button) {
+  return `<p>${what}</p>
+    <div class="form">
+      <div>
+        <textarea id="notes" placeholder="Notes (optional): what you checked. Left blank, the record says what the tick attests."></textarea>
+        <label class="tick"><input type="checkbox" id="ok"> ${tick}</label>
+      </div>
+      <div class="act"><button class="btn go" id="approve">${button}</button>
+        <span class="hint">Signed as <b class="signas">${esc(signedAs())}</b></span></div>
+    </div>`;
+}
+const approvedBody = (a) => `<p>${[esc(a.reviewer), when(a.created_at), esc(a.notes)].filter(Boolean).join(" · ")}</p>`;
+const link = (u, text) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(text || u.replace(/^https?:\/\//, ""))}</a>` : "—";
+
+function sourceRecord(s) {
+  const r = s.record;
+  const facts = [
+    ["Work", `${esc(r.work)} (${esc(r.work_date)})`],
+    ["Creators", esc((r.creators || []).join(", "))],
+    ["Printed as", `<i>${esc(r.historical_name || "—")}</i>`],
+    ["Provider", esc(r.provider)],
+    ["Plate", link(r.plate_url)],
+    ["Licence", r.licence_url ? link(r.licence_url, r.licence) : esc(r.licence)],
+  ];
+  const long = [["Licence evidence", r.licence_evidence], ["Taxonomy", r.taxonomy_notes], ["Notes", r.notes]];
+  return `<div class="card">
+    <h3>Source, revision ${s.revision}</h3>
+    <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+    ${long.map(([k, v]) => `<div class="long"><h4>${k}</h4><p>${esc(v || "—")}</p></div>`).join("")}
+  </div>`;
+}
+
 function gateSource(el, b) {
   const s = b.source;
   if (!s) {
-    el.innerHTML = `<div class="panel"><div class="card"><h3>No source recorded</h3><p>An agent researches a plate and records it with <code>fugart source record</code>; it then shows here for you to approve.</p></div>${feedbackCard(b, "source")}</div>`;
+    el.innerHTML = decision("wait", "No source to approve yet",
+      `<p>An agent researches a plate and records it with <code>fugart source record</code>; it then shows here for you to approve.</p>`)
+      + `<div class="panel wide">${feedbackCard(b, "source")}</div>`;
     return wireFeedback(b, "source");
   }
   const r = s.record;
-  const link = (u) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\//, ""))}</a>` : "—";
-  el.innerHTML = `<div class="panel">
+  const top = s.approval
+    ? decision("ok", `Source approved by ${esc(s.approval.reviewer)}`, approvedBody(s.approval))
+    : decision("ask", `Approve source revision ${s.revision}`, approvalForm(
+      `Check the plate is the right species, the scan is the original (not AI-restored), and the licence fits CC BY-SA. The record is below.${b.scan ? "" : ` The scan is fetched after approval; look at the plate on the provider's page: ${link(r.plate_url)}`}`,
+      "I checked the plate, the species and the licence.", "Approve source"));
+  // Before the fetch there is no scan to show, so the record takes the full width.
+  el.innerHTML = top + (b.scan ? `<div class="panel">
     <div>
-      ${b.scan ? `<div class="stage page"><a href="${file(b.scan, 2400)}" target="_blank"><img src="${file(b.scan, 1600)}" alt="Scan of the plate"></a></div>
-        <p class="hint" style="margin-top:8px">Click the plate for a larger view.</p>`
-      : `<div class="card"><p>The scan is fetched after approval. Look at the plate on the provider's page: ${link(r.plate_url)}</p></div>`}
+      <div class="stage page"><a href="${file(b.scan, 2400)}" target="_blank"><img src="${file(b.scan, 1600)}" alt="Scan of the plate"></a></div>
+      <p class="hint" style="margin-top:8px">Click the plate for a larger view.</p>
     </div>
-    <div>
-      <div class="card">
-        <h3>Source, revision ${s.revision}</h3>
-        <dl>
-          <dt>Work</dt><dd>${esc(r.work)} (${esc(r.work_date)})</dd>
-          <dt>Creators</dt><dd>${esc((r.creators || []).join(", "))}</dd>
-          <dt>Printed as</dt><dd><i>${esc(r.historical_name || "—")}</i></dd>
-          <dt>Provider</dt><dd>${esc(r.provider)}</dd>
-          <dt>Plate</dt><dd>${link(r.plate_url)}</dd>
-          <dt>Licence</dt><dd>${esc(r.licence)}</dd>
-          <dt>Evidence</dt><dd>${esc(r.licence_evidence)}</dd>
-          <dt>Taxonomy</dt><dd>${esc(r.taxonomy_notes || "—")}</dd>
-          <dt>Notes</dt><dd>${esc(r.notes || "—")}</dd>
-        </dl>
-      </div>
-      ${s.approval ? `<div class="card"><h3><span class="pill ok">Approved</span></h3><p>${esc(s.approval.reviewer)}: ${esc(s.approval.notes)}</p><p class="hint">${esc(s.approval.created_at.slice(0, 16).replace("T", " "))}</p></div>`
-      : `<div class="card"><h3>Your decision</h3>
-          <p>Check the plate is the right species, the scan is the original (not AI-restored), and the licence fits CC BY-SA.</p>
-          <textarea id="notes" placeholder="What you checked"></textarea>
-          <label class="tick"><input type="checkbox" id="ok"> I checked the plate, the species and the licence.</label>
-          <button class="btn go" id="approve">Approve source</button></div>`}
-      ${feedbackCard(b, "source")}
-    </div></div>`;
+    <div>${sourceRecord(s)}${feedbackCard(b, "source")}</div></div>`
+    : `<div class="panel wide"><div>${sourceRecord(s)}${feedbackCard(b, "source")}</div></div>`);
   wireFeedback(b, "source");
   const approve = $("#approve");
   if (approve) approve.onclick = () => run(approve, () => post("/api/source/approve", {
@@ -371,7 +424,7 @@ function gateSource(el, b) {
 }
 
 function gateScan(el, b) {
-  el.innerHTML = `<div class="panel"><div>${b.scan
+  el.innerHTML = decision("none", "No approval at this step. The agent fetches the scan the approved source names.") + `<div class="panel"><div>${b.scan
     ? `<div class="stage page"><img src="${file(b.scan, 1600)}" alt="Fetched scan"></div>`
     : `<div class="card"><h3>Not fetched yet</h3><p>Run <code>fugart fetch ${esc(b.key)}</code>. It downloads the master the approved source names and checks it decodes.</p></div>`}
     </div><div>${b.scan ? `<div class="card"><h3><span class="pill ok">Fetched</span></h3><p class="hint">${esc(b.scan)}</p></div>` : ""}${feedbackCard(b, "scan")}</div></div>`;
@@ -381,7 +434,7 @@ function gateScan(el, b) {
 function gateCut(el, b) {
   const c = b.cut;
   if (!c) {
-    el.innerHTML = `<div class="panel"><div class="card"><h3>No cut yet</h3><p>The agent cuts with <code>tools/recut.sh</code> following CUTTING.md, then files it.</p></div>${feedbackCard(b, "cut")}</div>`;
+    el.innerHTML = decision("none", "No approval at this step. Look at the cut once it is made; send it back below if it needs work.") + `<div class="panel"><div class="card"><h3>No cut yet</h3><p>The agent cuts with <code>tools/recut.sh</code> following CUTTING.md, then files it.</p></div>${feedbackCard(b, "cut")}</div>`;
     return wireFeedback(b, "cut");
   }
   const f = c.files;
@@ -391,7 +444,7 @@ function gateCut(el, b) {
   ].filter((l) => l[2]);
   if (!layers.find((l) => l[0] === state.layer)) state.layer = layers[0]?.[0];
   const qa = c.qa;
-  el.innerHTML = `<div class="panel">
+  el.innerHTML = decision("none", "No approval at this step. Look at the whole cut at full size; it moves on when the agent files it upstream, or send it back below.") + `<div class="panel">
     <div>
       <div class="tools">
         <div class="seg" id="layers">${layers.map(([k, name]) => `<button data-k="${k}" class="${state.layer === k ? "on" : ""}">${name}</button>`).join("")}</div>
@@ -447,7 +500,7 @@ document.addEventListener("keyup", (e) => {
 });
 
 function gateUpstream(el, b) {
-  el.innerHTML = `<div class="panel"><div>${b.plate
+  el.innerHTML = decision("none", "No approval at this step. The agent files the reviewed cut in your checkout, uncommitted.") + `<div class="panel"><div>${b.plate
     ? `<div class="stage page"><img src="${file("upstream/" + b.plate, 1600)}" alt="Filed plate"></div>`
     : `<div class="card"><h3>Not filed yet</h3><p>The agent files the reviewed cut with <code>fugart import</code> (or <code>fugart replace</code> for a recut). It writes the plate and manifest entry into your upstream checkout, uncommitted.</p></div>`}
     </div><div>${b.plate ? `<div class="card"><h3><span class="pill ok">Filed</span></h3><p class="hint">${esc(b.plate)}</p></div>` : ""}${feedbackCard(b, "upstream")}</div></div>`;
@@ -456,24 +509,32 @@ function gateUpstream(el, b) {
 
 function gateBox(el, b) {
   if (!b.plate) {
-    el.innerHTML = `<div class="panel"><div class="card"><h3>File the plate first</h3><p>The bird box is drawn on the filed plate.</p></div></div>`;
+    el.innerHTML = decision("wait", "No box to draw yet", `<p>The bird box is drawn on the filed plate. The agent files it first.</p>`);
     return;
   }
   const saved = b.box?.box || [0.2, 0.3, 0.8, 0.7];
   const box = [...saved];
-  el.innerHTML = `<div class="panel">
+  const agent = b.box && /agent/.test(b.box.method);
+  const editable = !b.box || b.box.can_edit;
+  const rule = `<p>The frame sizes the bird by this box, so it should hold <b>one</b> bird. Stop short of long tails, bills, legs and outstretched wings, or the bird renders too small.</p>`;
+  const top = !editable
+    ? decision(agent ? "wait" : "ok", agent ? "Agent's box, settled at this phase" : "Bird box saved", `<p>${esc(b.box.method)}. This box can't be changed at this phase.</p>`)
+    : decision(b.gates.box === "current" || agent ? "ask" : "ok",
+      agent ? "Check the agent's box, adjust it, and save it" : b.box ? "Bird box saved; you can still adjust it" : "Draw the bird box and save it",
+      rule + `<div class="form">
+        <div><textarea id="bnotes" placeholder="Notes (optional): which bird, and what you left out"></textarea></div>
+        <div class="act inline"><button class="btn go" id="savebox">Save box</button><button class="btn" id="resetbox">Reset</button>
+          <span class="hint">Signed as <b class="signas">${esc(signedAs())}</b></span></div>
+      </div>`);
+  el.innerHTML = top + `<div class="panel">
     <div>
       <div class="tools"><span class="hint">Drag the box or its corners. Drag on empty paper to draw a new one.</span></div>
       <div class="boxer" id="boxer"><img id="plate" src="${file("upstream/" + b.plate, 1600)}" alt="Plate"><div class="r" id="r"><i class="h nw"></i><i class="h ne"></i><i class="h sw"></i><i class="h se"></i></div></div>
-      <div class="coords" id="coords"></div>
     </div>
     <div>
       <div class="card"><h3>Bird box ${b.box ? `<span class="pill ${/agent/.test(b.box.method) ? "warn" : "ok"}">${esc(/agent/.test(b.box.method) ? "agent proposal" : "saved")}</span>` : `<span class="pill">none</span>`}</h3>
-        <p>The frame sizes the bird by this box, so it should hold <b>one</b> bird. Stop short of long tails, bills, legs and outstretched wings, or the bird renders too small.</p>
-        ${b.box?.notes ? `<p class="hint">${esc(b.box.method)}: ${esc(b.box.notes)}</p>` : ""}
-        ${b.box && !b.box.can_edit ? `<p class="hint">This box can't be changed at this phase.</p>` : `
-        <textarea id="bnotes" placeholder="Which bird, and what you left out (optional)"></textarea>
-        <div class="row"><button class="btn go" id="savebox">Save box</button><button class="btn" id="resetbox">Reset</button></div>`}
+        ${b.box?.notes ? `<p class="hint">${esc(b.box.method)}: ${esc(b.box.notes)}</p>` : `<p class="hint">No box saved yet.</p>`}
+        <div class="coords" id="coords"></div>
       </div>
       ${feedbackCard(b, "box")}
     </div></div>`;
@@ -666,23 +727,27 @@ function gateFinal(el, b) {
   const rv = b.review;
   const canBuild = ["boxed", "approved"].includes(b.phase);
   const layered = rv && rv.files["scan.png"] && rv.files["cut.png"];
-  el.innerHTML = `<div class="panel">
+  const buildBtn = (label) => canBuild ? `<div class="row"><button class="btn" data-build>${label}</button></div>` : "";
+  const top = rv && rv.approved
+    ? decision("ok", `Approved for the PR by ${esc(rv.approval.reviewer)}`, approvedBody(rv.approval))
+    : rv && rv.valid
+      ? decision("ask", "Approve this plate for the PR", approvalForm(
+        "Look at the whole plate at full size below, flip against the scan, and check the bird box and how it sits on the frame.",
+        "I looked at every part of this plate at full size.", "Approve for the PR"))
+      : rv
+        ? decision("wait", "The review is stale: rebuild it, then approve", `<p>Something it was built from changed since.</p>${buildBtn("Rebuild review")}`)
+        : decision("wait", "No review to approve yet", `<p>${canBuild ? "Build it to see the plate on the frame." : "Box the bird first."}</p>${buildBtn("Build review")}`);
+  el.innerHTML = top + `<div class="panel ${rv ? "" : "wide"}">
     <div>${layered ? viewerHtml(rv) : ""}${rv && rv.files["preview/panel.png"] ? `
       <div class="previews">
         <figure style="margin:0"><img src="${file(rv.files["preview/panel.png"])}" alt="On the e-ink panel"><figcaption class="hint">On the e-ink panel</figcaption></figure>
         <figure style="margin:0"><img src="${file(rv.files["preview/web.png"])}" alt="On the web page"><figcaption class="hint">On the web page</figcaption></figure>
-      </div>` : `<div class="card"><h3>No review built</h3><p>${canBuild ? "Build it to see the plate on the frame." : "Box the bird first."}</p></div>`}
+      </div>` : rv ? `<div class="card"><h3>No previews</h3><p>This review has no panel or web previews; rebuild it.</p></div>` : ""}
     </div>
     <div>
       <div class="card"><h3>Final review ${rv ? (rv.approved ? `<span class="pill ok">approved</span>` : rv.valid ? `<span class="pill warn">awaiting you</span>` : `<span class="pill bad">stale, rebuild</span>`) : ""}</h3>
         ${rv && rv.files["index.html"] ? `<p class="hint">Upstream's own review page adds a live cut diff: <a href="${file(rv.files["index.html"])}" target="_blank">open it ↗</a></p>` : ""}
-        ${canBuild ? `<p><button class="btn" id="build">${rv ? "Rebuild review" : "Build review"}</button></p>` : ""}
-        ${rv && rv.approved ? `<p>${esc(rv.approval.reviewer)}: ${esc(rv.approval.notes)}</p>` : ""}
-        ${rv && rv.valid && !rv.approved ? `
-          <p>Look at the whole plate at full size, flip against the scan, and check the bird box and how it sits on the frame.</p>
-          <textarea id="notes" placeholder="What you checked"></textarea>
-          <label class="tick"><input type="checkbox" id="ok"> I looked at every part of this plate at full size.</label>
-          <button class="btn go" id="approve">Approve for the PR</button>` : ""}
+        ${rv && rv.valid && canBuild ? `<p><button class="btn" data-build>Rebuild review</button></p>` : ""}
       </div>
       ${colourCard(b.cut)}
       ${b.cut?.disclosure ? `<div class="card"><h3>Retouching to disclose</h3><p style="white-space:pre-wrap">${esc(b.cut.disclosure)}</p></div>` : ""}
@@ -691,8 +756,7 @@ function gateFinal(el, b) {
   wireFeedback(b, "final");
   view.keys = view.flip = null;
   if (layered) mountViewer(rv);
-  const build = $("#build");
-  if (build) build.onclick = () => run(build, () => post("/api/review/build", { species: b.key }), "Review built.");
+  for (const build of document.querySelectorAll("[data-build]")) build.onclick = () => run(build, () => post("/api/review/build", { species: b.key }), "Review built.");
   const approve = $("#approve");
   if (approve) approve.onclick = () => run(approve, () => post("/api/review/approve", {
     species: b.key, review: rv.id, reviewer: reviewer(), notes: $("#notes").value, confirm: $("#ok").checked,
@@ -700,7 +764,7 @@ function gateFinal(el, b) {
 }
 
 function gatePr(el, b) {
-  el.innerHTML = `<div class="card"><h3>Pull request</h3><p>The PR is made per batch.</p>
+  el.innerHTML = decision("none", "No approval at this step. The PR is made per batch, once every bird in it is approved.") + `<div class="card"><h3>Pull request</h3><p>The PR is made per batch.</p>
     ${b.batch ? `<a class="btn" href="#batch/${encodeURIComponent(b.batch)}">Open ${esc(b.batch)} →</a>` : ""}</div>`;
 }
 
@@ -736,6 +800,7 @@ async function renderFeedback() {
 // --- start ------------------------------------------------------------------------------
 $("#who").value = store.get("fugart.reviewer", "");
 $("#who").addEventListener("change", () => store.set("fugart.reviewer", $("#who").value.trim()));
+$("#who").addEventListener("input", () => { for (const el of document.querySelectorAll(".signas")) el.textContent = signedAs(); });
 refresh().catch((e) => toast(e.message, true));
 </script>
 </body>

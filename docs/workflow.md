@@ -66,9 +66,21 @@ uv run fugart ui            # http://127.0.0.1:8090/
 One page per bird, with a step for each gate: source, scan, cut, upstream, bird box, final and
 PR. Each step shows the evidence for that gate: the plate and its licence record, the cut
 against the scan (hold Space to flip), the automatic checks and the retouching to disclose,
-a bird box you can drag, and the plate on the e-ink panel and web page. Approvals call the
-same functions as the CLI, with your name, notes and an explicit tick standing in for the
-`--confirm` flags. "Send back with this note" queues the note in `work/feedback.jsonl`. An
+a bird box you can drag, and the plate on the e-ink panel and web page.
+
+The step's decision sits at the top, under the step tabs: what needs your approval, the tick
+and button, or who approved it and when. Steps with a human gate (source approval, the bird
+box, final approval) are marked "Needs you" while they wait on you; the other steps say there
+is nothing to approve there. Before a scan is fetched, the source record takes the full
+width, with its long fields (licence evidence, taxonomy, notes) below the short ones.
+
+Approvals call the same functions as the CLI, with your name and an explicit tick standing
+in for the `--confirm` flags. The name comes from the Reviewer field at the top right and is
+required. Notes are optional on the page: left blank, the approval records what the tick
+attests ("Approved in fugart ui: reviewed plate, species and licence evidence" for a source,
+"Approved in fugart ui: reviewed comparison and web/panel previews" for the final review).
+The CLI still requires `--notes`. "Send back with this note" queues the note in
+`work/feedback.jsonl`. An
 agent lists the queue with `fugart feedback` and closes each note with
 `fugart feedback --resolve ID --notes "what changed" --by NAME`. Nothing is posted upstream
 from the page.

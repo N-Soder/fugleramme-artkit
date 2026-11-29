@@ -57,6 +57,12 @@ SHOWN = (
 # same size and line up pixel for pixel, so the page can wipe and sample between them.
 REVIEW_LAYERS = ("cut.png", "plate.png", "scan.png", "flags.jpg")
 THUMB = (400, 900, 1600, 2400)
+# What an approval click attests, recorded as its notes when the reviewer leaves them blank.
+# The CLI still asks for --notes; only the page fills these in.
+APPROVAL_NOTES = {
+    "source": "Approved in fugart ui: reviewed plate, species and licence evidence",
+    "review": "Approved in fugart ui: reviewed comparison and web/panel previews",
+}
 
 
 # --- feedback queue -------------------------------------------------------------------------
@@ -375,14 +381,18 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def act(workspace: Path, path: str, data: dict):
-    """One POST, one fugart function. Approvals need the reviewer's name and notes, as on the
-    CLI, and the page asks for an explicit tick where the CLI asks for a --confirm flag."""
+    """One POST, one fugart function. Approvals need the reviewer's name, as on the CLI, and
+    the page asks for an explicit tick where the CLI asks for a --confirm flag. Notes are
+    optional here: left blank, they record what the tick attests (APPROVAL_NOTES)."""
     who = str(data.get("reviewer", "")).strip()
     notes = str(data.get("notes", ""))
     key = str(data.get("species", ""))
+    if path in ("/api/source/approve", "/api/review/approve") and not who:
+        raise ValueError("enter your name (Reviewer, top right) before approving")
     if path == "/api/source/approve":
         if data.get("confirm") is not True:
             raise ValueError("tick that you checked the source, species and licence")
+        notes = notes.strip() or APPROVAL_NOTES["source"]
         return sources.approve(workspace, key, int(data["revision"]), who, notes)
     if path == "/api/box":
         box = [float(v) for v in data["box"]]
@@ -395,6 +405,7 @@ def act(workspace: Path, path: str, data: dict):
     if path == "/api/review/approve":
         if data.get("confirm") is not True:
             raise ValueError("tick that you looked at the plate at full size")
+        notes = notes.strip() or APPROVAL_NOTES["review"]
         return review.approve(workspace, key, int(data["review"]), who, notes)
     if path == "/api/feedback":
         return leave_feedback(workspace, key, str(data.get("gate", "")), notes, who)

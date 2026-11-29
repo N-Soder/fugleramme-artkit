@@ -83,22 +83,49 @@ def test_files_are_confined_to_work_and_the_artwork(server):
         assert call(base + path)[0] == 404, path
 
 
-def test_approval_needs_the_tick_name_and_notes_like_the_cli(server):
+def test_approval_needs_the_tick_and_a_name_but_not_notes(server):
     workspace, _, base, token = server
     built = review.build(workspace, "Welcome Swallow")
-    body = {
-        "species": "hirundo-neoxena",
-        "review": built["id"],
-        "reviewer": "Reviewer",
-        "notes": "ok",
-    }
+    body = {"species": "hirundo-neoxena", "review": built["id"], "reviewer": "Reviewer"}
     status, raw = call(base + "/api/review/approve", body, token)
     assert status == 400 and b"tick" in raw
+    status, raw = call(
+        base + "/api/review/approve", body | {"confirm": True, "reviewer": " "}, token
+    )
+    assert status == 400 and b"name" in raw
     status, raw = call(base + "/api/review/approve", body | {"confirm": True, "notes": ""}, token)
-    assert status == 400
-    status, raw = call(base + "/api/review/approve", body | {"confirm": True}, token)
     assert status == 200, raw
-    assert json.loads(call(base + "/api/bird/hirundo-neoxena")[1])["review"]["approved"]
+    approval = json.loads(call(base + "/api/bird/hirundo-neoxena")[1])["review"]["approval"]
+    assert approval["reviewer"] == "Reviewer"
+    assert approval["notes"] == ui.APPROVAL_NOTES["review"]
+
+
+def test_source_approval_from_the_page_records_what_the_tick_attests(source_workspace):
+    workspace, source_file = source_workspace
+    cli(workspace, "source", "record", "Hirundo neoxena", "--file", str(source_file), "--json")
+    body = {"species": "Hirundo neoxena", "revision": 1, "confirm": True, "notes": "  "}
+    # the CLI still asks for notes; only the page fills in a default
+    cli(
+        workspace,
+        "source",
+        "approve",
+        "Hirundo neoxena",
+        "--revision",
+        "1",
+        "--reviewer",
+        "Reviewer",
+        "--notes",
+        " ",
+        "--confirm-source-species-licence",
+        "--json",
+        ok=False,
+    )
+    with pytest.raises(ValueError, match="name"):
+        ui.act(workspace, "/api/source/approve", body | {"reviewer": ""})
+    ui.act(workspace, "/api/source/approve", body | {"reviewer": "Reviewer"})
+    approval = ui.bird(workspace, "hirundo-neoxena")["source"]["approval"]
+    assert approval["reviewer"] == "Reviewer"
+    assert approval["notes"] == ui.APPROVAL_NOTES["source"]
 
 
 def test_final_step_gets_the_aligned_review_layers(server):
