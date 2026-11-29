@@ -27,7 +27,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 9. Page-tone every pocket | `vignette.py` fills all pockets; `qa.py` *pockets* |
 | 10. No floating parts, straight cuts, sharp corners | `qa.py` *floating* and *lost* (a stub at a drop edge fails); review page |
 | 11. Box the bird short of long tips | Upstream `bird_box.py`; checked at the operator's final sign-off |
-| 12. One to three birds per PR | `fugart batch create` for the batch; PR prep |
+| 12. At most five birds per PR | `fugart batch create` (one to five birds); PR prep |
 | 13. Painted over is lost too | `qa.py` *erased* and `erased.jpg` |
 | 14. Weak tone touching ink is drawing | `vignette.py` `reach`; `qa.py` *erased* foxing split |
 | 15. Pale washes inside a body are not paper | `protect` by hand; `qa.py` *erased* |
@@ -127,8 +127,10 @@ white paper, where there is an outline to follow.
     bill, tail, legs or outstretched wings make the bird render too small, so the bird box
     leaves out their outer part, but not all of it, or the bird renders oversized.
 
-12. **One to three birds per PR.** The maintainer on issue #236: small PRs review faster and
-    need fewer passes. Claim the species in an upstream issue first.
+12. **At most five birds per PR, one PR open at a time.** Upstream `CONTRIBUTING.md`: keep
+    artwork PRs to around five birds, and open the next once the last has merged. Small PRs
+    review faster and need fewer passes (the maintainer on issue #236). One batch is one PR.
+    Claim the species in an upstream issue first.
 
 13. **Painted over is lost too.** A cut can erase without cutting. `vignette.py` fades faint
     drawing toward the page colour and keeps it opaque, and the halo is a fixed cream, so
