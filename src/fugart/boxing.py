@@ -102,6 +102,7 @@ def plan(db: sqlite3.Connection, workspace: Path, bird: dict, port: int) -> dict
         or source["revision"] != made["source_revision"]
         or not current
         or not current["intact"]
+        or current["superseded"]
         or current["revision"] != made["cut_revision"]
     ):
         raise ValueError("import's approved source and cut must remain intact")

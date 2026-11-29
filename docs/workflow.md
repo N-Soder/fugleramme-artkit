@@ -172,8 +172,19 @@ judgment. An agent must not run approval just because the example exists.
 Approval advances `researching` to `sourced`; fetch advances it to `downloaded`.
 Identical source/approval reruns are no-ops. Edited source evidence creates a new
 revision, returns the bird to `researching` and requires new approval; old
-reviews and scans remain. Source edits after cutting are deferred to the later
-artifact revision workflow. Inventory name changes require updated source evidence.
+reviews and scans remain. Inventory name changes require updated source evidence.
+
+A new source can also be recorded after cutting, while the bird is at `cut` or
+`needs-review`, for example when close-ups show the approved scan clips the drawing
+and another scan of the plate is better. The new revision returns the bird to
+`researching`, and a `cuts-superseded` event names the cut revisions made from the
+old source. Those cuts, the old source, its approval and its scan all stay on disk and
+in history, unchanged. Approve the new revision, `fetch` its scan and `cutout` again.
+Until then `fugart show` marks the latest cut `superseded`, `fugart ui` shows no
+current cut, and `import`, `revalidate`, `box`, `replace` and `review build` refuse it.
+The bird must be unblocked. Once a plate is in the checkout (`imported`, `boxed` or
+later), or while an import, box or replacement journal is pending, `source record`
+refuses: a new source would leave that plate stale.
 
 Fetch allows an explicit list of scan providers (Internet Archive, Wikimedia image
 storage, Project Gutenberg, the Biodiversity Heritage Library and the University of
@@ -225,7 +236,8 @@ Each run writes a new `work/cuts/<key>/rNNN/` holding `spec.json`, the native
 `preview.png` and `log.json` (every native command, its output, any `!`
 warnings such as severed pixels, your notes and the colour/cleanup disclosures).
 Files are hashed, recorded and made read-only. Fix a fault by editing the spec
-and cutting again: that is a new revision and the old one stays. The bird moves
+and cutting again: that is a new revision and the old one stays. A fault in the scan
+itself needs a new source revision (see "Record and review a source"). The bird moves
 `downloaded` -> `cut` -> `needs-review`. A failed step keeps its log, the earlier
 revisions and the phase already reached. `needs-review` means there is something
 to look at, not that anyone approved it; quality approval is a later human gate.

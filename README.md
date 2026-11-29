@@ -22,7 +22,7 @@ finished plate, and every cut is kept. Upstream's own tools do the cutting and r
 | `checklist build` | Lists the birds regularly seen in a country or state that BirdNET can hear. Same query as the coverage page. |
 | `inventory` | Splits that list into birds with art and birds without. |
 | `batch create` | Picks one to five missing birds. |
-| `source record` | Records a plate with its licence and taxonomy evidence. |
+| `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. |
 | `source approve` ✋ | A person checks the plate, species and licence. |
 | `fetch` | Downloads and verifies the scan. |
 | `cutout` | Cuts the bird out with upstream's tools. Each cut is a new revision. |
