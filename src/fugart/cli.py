@@ -6,7 +6,19 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-from . import boxing, checklist, cutout, fetch, imports, review, revisions, sources, store, ui
+from . import (
+    boxing,
+    checklist,
+    cutout,
+    fetch,
+    imports,
+    review,
+    revisions,
+    sources,
+    store,
+    ui,
+    withdraw,
+)
 
 
 def positive_limit(value: str) -> int:
@@ -136,6 +148,12 @@ def parser() -> argparse.ArgumentParser:
     replacement.add_argument("--candidate", type=Path, required=True)
     replacement.add_argument("--notes", required=True)
     replacement.add_argument("--json", action="store_true")
+    take_back = commands.add_parser(
+        "withdraw", help="take a provisional import back out of the checkout, to needs-review"
+    )
+    take_back.add_argument("species")
+    take_back.add_argument("--notes", required=True, help="why the import is withdrawn")
+    take_back.add_argument("--json", action="store_true")
     box = commands.add_parser("box", help="journal a sitting with upstream's bird box editor")
     box.add_argument("species")
     box.add_argument("--propose", type=float, nargs=4, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
@@ -200,6 +218,8 @@ def execute(args: argparse.Namespace):
         return cutout.revalidate(workspace, args.species)
     if args.command == "import":
         return imports.run(workspace, args.species)
+    if args.command == "withdraw":
+        return withdraw.run(workspace, args.species, args.notes)
     if args.command == "replace":
         return revisions.replace(workspace, args.species, args.candidate.resolve(), args.notes)
     if args.command == "box":
