@@ -87,9 +87,11 @@ def valid(db: sqlite3.Connection, workspace: Path, bird: dict, record: dict) -> 
 def latest(db: sqlite3.Connection, key: str):
     if int(store.config(db)["schema_version"]) < 4:
         return None
+    # Reviews of a withdrawn import are history, not this bird's review.
     row = db.execute(
-        "SELECT * FROM operations WHERE species_key=? AND kind='review-build' ORDER BY id DESC LIMIT 1",
-        (key,),
+        "SELECT * FROM operations WHERE species_key=? AND kind='review-build' AND id>? "
+        "ORDER BY id DESC LIMIT 1",
+        (key, imports.withdrawn(db, key)),
     ).fetchone()
     return row and dict(row) | {"record": json.loads(row["record_json"])}
 
@@ -100,8 +102,9 @@ def show(db: sqlite3.Connection, workspace: Path, identifier: str):
     if not row:
         return None
     approval = db.execute(
-        "SELECT record_json FROM operations WHERE species_key=? AND kind='quality-review' AND state='complete' ORDER BY id DESC LIMIT 1",
-        (bird["key"],),
+        "SELECT record_json FROM operations WHERE species_key=? AND kind='quality-review' "
+        "AND state='complete' AND id>? ORDER BY id DESC LIMIT 1",
+        (bird["key"], imports.withdrawn(db, bird["key"])),
     ).fetchone()
     approval = json.loads(approval[0]) if approval else None
     intact = row["state"] == "complete" and valid(db, workspace, bird, row["record"])

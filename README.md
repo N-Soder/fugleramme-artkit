@@ -22,13 +22,14 @@ finished plate, and every cut is kept. Upstream's own tools do the cutting and r
 | `checklist build` | Lists the birds regularly seen in a country or state that BirdNET can hear. Same query as the coverage page. |
 | `inventory` | Splits that list into birds with art and birds without. |
 | `batch create` | Picks one to five missing birds. |
-| `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. |
+| `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. After an import, `withdraw` first. |
 | `source approve` ✋ | A person checks the plate, species and licence. |
 | `fetch` | Downloads and verifies the scan. |
 | `cutout` | Cuts the bird out with upstream's tools. Each cut is a new revision. |
 | `import` | Adds the plate to your checkout. Nothing is committed. |
 | `box` | Sets the bird box. |
 | `review build` / `approve` ✋ | Builds upstream's previews, and a person signs off. |
+| `withdraw` | Takes a provisional import back out of your checkout, for example to switch plates. Refuses if the checkout no longer holds exactly what fugart wrote. |
 
 `fugart ui` shows all of this one bird at a time, with what's waiting on you at the top.
 

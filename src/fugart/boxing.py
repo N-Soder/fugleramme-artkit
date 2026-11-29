@@ -244,11 +244,12 @@ def run(workspace: Path, identifier: str, port: int = 8081) -> dict:
 def show(db: sqlite3.Connection, identifier: str) -> dict | None:
     if int(store.config(db)["schema_version"]) < 4:
         return None
+    key = store.find_species(db, identifier)["key"]
     row = db.execute(
         # a failed (unsaved) session leaves the last saved box in force
         "SELECT * FROM operations WHERE species_key=? AND kind IN ('box','replace') "
-        "AND state != 'failed' ORDER BY id DESC LIMIT 1",
-        (store.find_species(db, identifier)["key"],),
+        "AND state != 'failed' AND id>? ORDER BY id DESC LIMIT 1",
+        (key, imports.withdrawn(db, key)),
     ).fetchone()
     return row and dict(row) | {"record": json.loads(row["record_json"])}
 
