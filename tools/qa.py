@@ -2,7 +2,8 @@
 
 Each check is one way a PR #261 plate was sent back (see CUTTING.md). It judges the drawing
 from crop.png on its own terms, not from the cutter's mask, so a cutter fault cannot hide
-itself:
+itself. Drawing is whatever differs from the local page tone, which follows smooth
+browning toward a gutter (page_estimate):
 
 - box: drawing touching the crop's edge, meaning the box clipped the printed image (rule 2).
 - lost: drawing in the crop that the cut left transparent: eaten leaves, blossom, tail tips
@@ -92,12 +93,44 @@ def gblur(a, sigma):
     return a
 
 
+def reached(small, ref, seed_tol=14, step=3):
+    """Page joined to the crop's edge through smooth change, at 1/8 size.
+
+    Starts from pixels within `seed_tol` of the page tone and grows across neighbours that
+    differ by under `step` levels (8 px apart). Browning toward a gutter changes by a level
+    or two per step and is followed; an outline, a drawn edge or the rim of a wash is a
+    step and stops it. Only what connects to the crop's edge counts, so nothing enclosed by
+    the drawing is walked into (rule 15). A wash round the drawing that differs from the
+    page beyond it stays drawing for the checks.
+    """
+    grown = np.abs(small - ref).max(axis=2) < seed_tol
+    down = np.abs(small[1:] - small[:-1]).max(axis=2) < step
+    across = np.abs(small[:, 1:] - small[:, :-1]).max(axis=2) < step
+    while True:
+        more = grown.copy()
+        more[1:] |= grown[:-1] & down
+        more[:-1] |= grown[1:] & down
+        more[:, 1:] |= grown[:, :-1] & across
+        more[:, :-1] |= grown[:, 1:] & across
+        if (more == grown).all():
+            break
+        grown = more
+    edge = as_mask(np.pad(grown, 1, constant_values=True)).copy()
+    ImageDraw.floodfill(edge, (0, 0), 128)
+    return (np.asarray(edge) == 128)[1:-1, 1:-1]
+
+
 def page_estimate(px, page=None):
     """The local page tone, from pixels that look like page only (normalized convolution).
 
     A plain blur or max filter is dragged dark beside a large dark bird and then reports the
     clean page next to it as lost wash. Paper is sampled, interpolated under the drawing,
     and re-sampled once against that estimate, so a darker gutter is still page.
+
+    Page that browns steeply toward a gutter falls outside the first pass's tolerance of
+    the page tone and would read as drawing along the crop's edge, so the first pass also
+    samples page reached from the crop's edge through smooth change (`reached`): the
+    estimate follows the browning, with the same tolerances.
 
     `page` fixes where to sample instead, such as where the scan had page.
     """
@@ -108,11 +141,16 @@ def page_estimate(px, page=None):
     luma = small.mean(axis=2)
     ref = np.median(small[page if page is not None else luma >= np.percentile(luma, 70)], axis=0)
     est = np.broadcast_to(ref, small.shape)
+    smooth = None if page is not None else reached(small, ref)
     for tol, sigma in ((30, 12), (14, 6)):
         if page is not None:
             near = page.astype(np.float32)
         else:
-            near = (np.abs(small - est).max(axis=2) < tol).astype(np.float32)
+            near = np.abs(small - est).max(axis=2) < tol
+            if smooth is not None:
+                near |= smooth
+                smooth = None  # first pass only; the second re-samples against the estimate
+            near = near.astype(np.float32)
         weight = gblur(near, sigma)
         local = gblur(small * near[..., None], sigma) / np.maximum(weight, 1e-6)[..., None]
         trust = np.clip(weight / 0.1, 0, 1)[..., None]
