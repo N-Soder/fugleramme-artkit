@@ -77,7 +77,7 @@ def plan(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
     current = cutout.show(db, workspace, bird["key"])["current"]
     if not current or not current["intact"]:
         raise ValueError("import requires the current cut revision intact; recut it")
-    if current["source_revision"] != source["revision"]:
+    if current["superseded"] or current["source_revision"] != source["revision"]:
         raise ValueError("the current cut was made from a superseded source revision; recut it")
     files = {item["kind"]: item for item in current["artifacts"]}
     image = files.get("final") or files["manual"]

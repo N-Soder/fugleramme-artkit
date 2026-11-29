@@ -21,7 +21,7 @@ def snapshot(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
     cut = cutout.show(db, workspace, bird["key"])["current"]
     if not imported or imported["state"] != "complete" or not boxed or boxed["state"] != "complete":
         raise ValueError("review requires completed import and box journals")
-    if not source or not source["approval"] or not cut or not cut["intact"]:
+    if not source or not source["approval"] or not cut or not cut["intact"] or cut["superseded"]:
         raise ValueError("review requires intact approved source and cut")
     sources.verify_identity(bird, source)
     sources.verify_evidence(workspace, source)

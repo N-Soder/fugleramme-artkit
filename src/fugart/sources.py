@@ -26,6 +26,10 @@ TEXT_FIELDS = (
     "licence_evidence",
     "taxonomy_notes",
 )
+# Phases at which a new source revision may be recorded. After a cut it supersedes the cuts,
+# which stay on disk; once artwork is imported into the checkout it may not.
+BEFORE_CUT = ("missing", "researching", "sourced", "downloaded")
+AFTER_CUT = ("cut", "needs-review")
 SCAN_HOSTS = {
     "archive.org",
     "upload.wikimedia.org",
@@ -168,6 +172,38 @@ def event(db, key: str, action: str, notes: str) -> None:
     )
 
 
+def cuts_to_supersede(db: sqlite3.Connection, key: str, source_id: int) -> list[str]:
+    """The cut folders made from `source_id`, refusing if anything reached the checkout.
+
+    A cut bird has no completed import, but an import, box or replacement left unresolved
+    may already have written into the checkout; that has to be settled first.
+    """
+    if int(store.config(db)["schema_version"]) >= 4:
+        for row in db.execute(
+            "SELECT kind, state FROM operations WHERE species_key=? AND kind IN ('import','box','replace') ORDER BY id",
+            (key,),
+        ):
+            if row["state"] == "started":
+                raise ValueError(
+                    f"a {row['kind']} journal is still pending and may have written into the "
+                    f"checkout; rerun fugart {row['kind']} to settle it before recording a new source"
+                )
+            if row["state"] == "complete":
+                raise ValueError(
+                    f"a completed {row['kind']} put this bird's artwork in the checkout; "
+                    "a new source cannot be recorded for it"
+                )
+    if int(store.config(db)["schema_version"]) < 3:
+        return []
+    return [
+        f"work/cuts/{key}/r{row[0]:03d}"
+        for row in db.execute(
+            "SELECT DISTINCT revision FROM artifacts WHERE species_key=? AND source_id=? ORDER BY revision",
+            (key, source_id),
+        )
+    ]
+
+
 def record(workspace: Path, identifier: str, path: Path) -> dict:
     data, blobs = read_record(workspace, path)
     fingerprint = hashlib.sha256(
@@ -179,16 +215,24 @@ def record(workspace: Path, identifier: str, path: Path) -> dict:
         bird = store.find_species(db, identifier)
         if data["scientific_name"] != bird["scientific_name"]:
             raise ValueError("source scientific_name must match the selected canonical species")
-        if (
-            not bird["active"]
-            or bird["artwork"]
-            or bird["state"] not in ("missing", "researching", "sourced", "downloaded")
-        ):
-            raise ValueError("source editing is limited to active, missing artwork before cutting")
+        if not bird["active"] or bird["artwork"]:
+            raise ValueError("source editing is limited to active birds missing artwork")
+        if bird["state"] not in BEFORE_CUT + AFTER_CUT:
+            raise ValueError(
+                f"{bird['key']} is at {bird['state']} and its plate is already in the checkout; "
+                "a new source would leave that plate stale. A new source can be recorded only "
+                "up to needs-review; a boxed bird can still be recut from its approved scan "
+                "with fugart replace"
+            )
         old = current(db, bird["key"])
         if old and old["fingerprint"] == fingerprint:
             verify_evidence(workspace, old)
             return old | {"changed": False}
+        superseded = []
+        if bird["state"] in AFTER_CUT and old:
+            if bird["blocked_reason"]:
+                raise ValueError("a cut bird is blocked; unblock it before recording a new source")
+            superseded = cuts_to_supersede(db, bird["key"], old["id"])
         for item, blob in zip(data["evidence"], blobs, strict=True):
             publish_bytes(workspace / item["path"], blob)
         revision = old["revision"] + 1 if old else 1
@@ -203,6 +247,15 @@ def record(workspace: Path, identifier: str, path: Path) -> dict:
             "source-recorded",
             f"Revision {revision}, fingerprint {fingerprint}; previous evidence retained.",
         )
+        if superseded:
+            event(
+                db,
+                bird["key"],
+                "cuts-superseded",
+                f"Source revision {revision} replaces revision {old['revision']} after cutting; "
+                f"cut revisions {', '.join(superseded)} are kept but can no longer be imported. "
+                "Approve the new source, then fetch and cut again.",
+            )
         return current(db, bird["key"]) | {"changed": True}
 
 

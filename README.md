@@ -34,7 +34,7 @@ source record ─▶ ✋ source approve ─▶ fetch ─▶ cutout ─▶ import
 | `checklist build` | Asks GBIF which birds are regularly seen in a country (or one of its states) and keeps the ones BirdNET can hear. Same query as the coverage page. |
 | `inventory` | Compares that list with your checkout's artwork: which are covered, which are missing. |
 | `batch create` | Picks one to five missing birds to work on. |
-| `source record` | Records a plate, its licence and taxonomy evidence. Evidence files are hashed and kept. |
+| `source record` | Records a plate, its licence and taxonomy evidence. Evidence files are hashed and kept. A changed record is a new revision that needs approval again; up to `needs-review` it can replace a source already cut from, and the bird is fetched and cut again. |
 | `source approve` ✋ | A person confirms the plate, the species and the licence. |
 | `fetch` | Downloads the scan from an approved provider and verifies it. |
 | `cutout` | Cuts the bird out with upstream's tools. Each run is a new, read-only revision. |
