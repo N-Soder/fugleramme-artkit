@@ -168,7 +168,8 @@ def bird(workspace: Path, key: str) -> dict:
         made = imports.show(db, key)
         box = boxing.show(db, key)
         built = review.show(db, workspace, key)
-    current = cuts["current"]
+    # A cut from an earlier source revision is history, not this bird's cut.
+    current = cuts["current"] if cuts["current"] and not cuts["current"]["superseded"] else None
     files = cut_files(workspace, current)
     qa = json.loads((workspace / files["qa.json"]).read_text()) if "qa.json" in files else None
     tone = (

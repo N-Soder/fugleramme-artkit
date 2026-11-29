@@ -271,7 +271,7 @@ def run(
 
 def describe(db: sqlite3.Connection, workspace: Path, key: str, revision: int) -> dict:
     rows = db.execute(
-        "SELECT kind, path, sha256 FROM artifacts WHERE species_key=? AND revision=? ORDER BY id",
+        "SELECT kind, path, sha256, source_id FROM artifacts WHERE species_key=? AND revision=? ORDER BY id",
         (key, revision),
     ).fetchall()
     intact = all(
@@ -303,6 +303,11 @@ def show(db: sqlite3.Connection, workspace: Path, identifier: str) -> dict | Non
         )
     ]
     current = describe(db, workspace, bird["key"], revisions[-1]) if revisions else None
+    if current:
+        # Cuts made from an earlier source revision stay on disk but are not the bird's cut.
+        source = sources.current(db, bird["key"])
+        made = {row["source_id"] for row in current["artifacts"]}
+        current["superseded"] = bool(source) and made != {source["id"]}
     return {"current": current, "revisions": revisions}
 
 
@@ -318,8 +323,10 @@ def revalidate(workspace: Path, identifier: str) -> dict:
         source, _ = approved_scan(db, workspace, bird)
         sources.verify_evidence(workspace, source)
         current = show(db, workspace, bird["key"])["current"]
-        if not current or not current["intact"] or current["source_revision"] != source["revision"]:
+        if not current or not current["intact"]:
             raise ValueError("revalidation requires an intact current cut and approved source")
+        if current["superseded"] or current["source_revision"] != source["revision"]:
+            raise ValueError("the current cut was made from a superseded source revision; recut it")
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
         baseline = imports.accounted_changes(db, root)

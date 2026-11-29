@@ -144,7 +144,12 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
     ):
         raise ValueError("original scan changed during replacement")
     current = cutout.show(db, workspace, bird["key"])["current"]
-    if not current or not current["intact"] or current["revision"] != record["cut_revision"]:
+    if (
+        not current
+        or not current["intact"]
+        or current["superseded"]
+        or current["revision"] != record["cut_revision"]
+    ):
         raise ValueError("replacement cut changed")
     if upstream.run(["git", "rev-parse", "HEAD"], root) != record["upstream_revision"]:
         raise ValueError("upstream HEAD moved during replacement")
