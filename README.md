@@ -1,49 +1,36 @@
-# fugleramme-artkit
+<h1><img src="docs/images/logo.svg" alt="fugart: missing plates for Fugleramme" width="400"></h1>
 
-Add the missing birds to [Fugleramme](https://github.com/arnegiacomo/fugleramme), for any
-country.
+Fugleramme is a bird frame. It listens with BirdNET and shows each bird it hears as a
+hand-cut 1800s natural-history plate. Birds without a plate show nothing, and the
+[coverage page](https://arnegiacomo.dev/fugleramme/species/) lists which ones those are.
 
-Fugleramme is a bird frame: it listens with BirdNET and shows the birds it hears as hand-cut
-1800s natural-history plates. A bird with no plate shows no art. Its
-[coverage page](https://arnegiacomo.dev/fugleramme/species/) lists, country by country,
-which birds still need one. `fugart` is a local command-line tool that takes those birds,
-one small batch at a time, from "no art" to a reviewed plate sitting in your Fugleramme
-checkout, ready for a PR.
+`fugart` takes a few of them at a time from no art to a reviewed plate in your
+[Fugleramme](https://github.com/arnegiacomo/fugleramme) checkout, ready for a PR. Every
+source and licence is kept with its evidence, a person signs off on each source and each
+finished plate, and every cut is kept. Upstream's own tools do the cutting and rendering.
 
-It keeps the slow, careful parts careful: every source and licence is recorded with its
-evidence, a person approves each source and each finished plate, and every cut is kept as an
-immutable revision. Upstream's own tools do the cutting, encoding and rendering.
-
-> An independent companion tool. It is not part of, or endorsed by, the Fugleramme project.
-> Follow upstream's [contributing guide](https://github.com/arnegiacomo/fugleramme/blob/main/CONTRIBUTING.md)
+> An independent companion tool, not part of or endorsed by Fugleramme. Follow upstream's
+> [contributing guide](https://github.com/arnegiacomo/fugleramme/blob/main/CONTRIBUTING.md)
 > for anything you send there.
 
 ## How it works
 
-```text
-checklist build ─▶ inventory ─▶ batch create
-                                    │
-   ┌────────────────────────────────┘
-   ▼
-source record ─▶ ✋ source approve ─▶ fetch ─▶ cutout ─▶ import ─▶ box ─▶ review build ─▶ ✋ review approve
-                  (a person)                                                               (a person)
-```
+<img src="docs/images/how-it-works.svg" alt="Pick the birds: checklist build, inventory, batch create. Then, for each bird: source record, source approve (a person), fetch, cutout, import, box, review build, review approve (a person). Then it is ready for a PR." width="880">
 
 | Step | What happens |
 | --- | --- |
-| `checklist build` | Asks GBIF which birds are regularly seen in a country (or one of its states) and keeps the ones BirdNET can hear. Same query as the coverage page. |
-| `inventory` | Compares that list with your checkout's artwork: which are covered, which are missing. |
-| `batch create` | Picks one to five missing birds to work on. |
-| `source record` | Records a plate, its licence and taxonomy evidence. Evidence files are hashed and kept. |
-| `source approve` ✋ | A person confirms the plate, the species and the licence. |
-| `fetch` | Downloads the scan from an approved provider and verifies it. |
-| `cutout` | Cuts the bird out with upstream's tools. Each run is a new, read-only revision. |
-| `import` | Files the plate in your checkout with upstream's importer. Nothing is committed. |
-| `box` | Sets the bird box in upstream's editor. |
-| `review build` / `approve` ✋ | Builds upstream's comparison and e-ink previews; a person signs off. |
+| `checklist build` | Lists the birds regularly seen in a country or state that BirdNET can hear. Same query as the coverage page. |
+| `inventory` | Splits that list into birds with art and birds without. |
+| `batch create` | Picks one to five missing birds. |
+| `source record` | Records a plate with its licence and taxonomy evidence. |
+| `source approve` ✋ | A person checks the plate, species and licence. |
+| `fetch` | Downloads and verifies the scan. |
+| `cutout` | Cuts the bird out with upstream's tools. Each cut is a new revision. |
+| `import` | Adds the plate to your checkout. Nothing is committed. |
+| `box` | Sets the bird box. |
+| `review build` / `approve` ✋ | Builds upstream's previews, and a person signs off. |
 
-`fugart ui` puts all of this on one local page per bird, with the evidence for each gate
-and, at the top of the page, the decision the step is waiting on.
+`fugart ui` shows all of this one bird at a time, with what's waiting on you at the top.
 
 ![The source step in fugart ui for the New Holland Honeyeater](docs/images/ui-source-step.jpg)
 
