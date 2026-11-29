@@ -36,6 +36,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 18. Check at the size the maintainer sees | `erased.jpg` shipped column; agent's close-ups; review page |
 | 19. Circles say where, not everything | Agent's whole-plate pass after each review |
 | 20. A stroke clipped by the page edge is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
+| 21. Browning toward the gutter is page | `qa.py` page estimate follows a smooth gradient; *box*, *lost*, *erased* |
 
 Also not optional:
 - Seeds are in **working-crop** px: `plate.py` shrinks a crop to 2400 px on its long side, so
@@ -139,8 +140,9 @@ white paper, where there is an outline to follow.
     dry-brush ends sit within a few levels of the page, so any step that treats "near page
     tone" as page flattens them, whether that is the background estimate or the matte: a chin
     under the bill (the gape lets the page in), a white breast, a dry twig or perch end.
-    `qa.py` *erased* compares tone against the scan and fails any drawing the cut kept at
-    under half its contrast. A faded spot with no path to ink is reported as *foxing* and
+    `qa.py` *erased* measures each pixel's contrast against the scan's local page tone
+    (which follows smooth browning, rule 21) and fails any drawing the cut kept at under
+    half that contrast. A faded spot with no path to ink is reported as *foxing* and
     does not fail. `erased.jpg` shows every spot, foxing included, as scan, cut and final
     at shipped size: look at each one. A dry-brush end can be too faint to count as ink and
     land under *foxing*, and fine bristles at the bill can be too thin to flag at all, so
@@ -188,6 +190,18 @@ white paper, where there is an outline to follow.
     a dry brush does. Compare it at full and shipped size with an uncut copy of the same
     plate where one exists. `qa.py` counts the run as a declared removal and writes one
     line for each into `disclosure.md`, which goes in the PR.
+
+21. **Browning toward the gutter is page.** A scan can brown steeply toward the book's
+    gutter or the page edge: on the Singing Honeyeater (perth-01) the top 430 px run 40 to
+    55 levels below the page in blue. `vignette.py` flattens that, but `qa.py` used to
+    judge every pixel against one page tone, so it read the browning as drawing and failed
+    *box*, *lost* and *erased* along that edge. `qa.py` now follows a smooth page gradient:
+    its page estimate also samples page joined to the crop's edge through gradual change
+    (under 3 levels per 8 px), and stops at any step: an outline, a drawn edge, the rim of
+    a wash. Nothing enclosed by the drawing is walked into, and the limits are unchanged.
+    A wash round the drawing that differs from the page beyond it still counts as drawing:
+    the Honeyeater's pale green-white background wash, whitened by the cut, still fails
+    *erased*. Decide that by looking, never by raising a limit.
 
 ## How to recut with vignette.py
 
