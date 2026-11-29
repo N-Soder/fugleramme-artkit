@@ -7,7 +7,9 @@ itself:
 - box: drawing touching the crop's edge, meaning the box clipped the printed image (rule 2).
 - lost: drawing in the crop that the cut left transparent: eaten leaves, blossom, tail tips
   (rules 1 and 4). Strong ink and pale wash are reported apart, and `drop` polygons in
-  params.json are intended removals, not losses. lost.jpg marks every blob.
+  params.json are intended removals, not losses. So is each `tailoff` corridor, where a
+  stroke clipped by the scan's trimmed page edge was thinned out on purpose; each is
+  disclosed. lost.jpg marks every blob.
 - erased: drawing the cut kept opaque but painted over in page tone. vignette.py fades faint
   drawing toward the page colour rather than making it transparent, so `lost` cannot see it:
   a white chin by the bill, pale blossom, a dry twig end, a pale breast whitened by the
@@ -58,6 +60,18 @@ def region(polygons, size):
     for polygon in polygons:
         draw.polygon([tuple(p) for p in polygon], fill=255)
     return np.asarray(mask) > 0
+
+
+def tailoff_corridor(entry):
+    """The corridor vignette.py's `tailoff` works in: 1.5 x `width` across, from `start` to
+    `past` px (default the run's length) beyond `end`. Pixels in it are declared removals."""
+    (sx, sy), (ex, ey) = entry["start"], entry["end"]
+    length = float(np.hypot(ex - sx, ey - sy))
+    u = np.array([ex - sx, ey - sy]) / length
+    v = np.array([-u[1], u[0]]) * 0.75 * entry["width"]
+    far = u * (length + entry.get("past", length))
+    s = np.array([sx, sy], float)
+    return [[float(x), float(y)] for x, y in (s + v, s + far + v, s + far - v, s - v)], length
 
 
 def as_mask(mask):
@@ -227,7 +241,8 @@ def main(folder):
     if cut.shape[:2] != (h, w):
         sys.exit(f"cut.png {cut.shape[1]}x{cut.shape[0]} is not crop-sized {w}x{h}")
     kept = cut[..., 3] > 128
-    dropped = region(params.get("drop", []), (w, h))
+    tails = [tailoff_corridor(entry) for entry in params.get("tailoff", [])]
+    dropped = region(params.get("drop", []) + [c for c, _ in tails], (w, h))
 
     D = np.abs(page_estimate(crop) - crop).max(axis=2)
     noise = float(np.percentile(D[~kept & ~dropped], 90)) if (~kept & ~dropped).any() else 8.0
@@ -382,6 +397,11 @@ def main(folder):
             f"Removed {len(params['drop'])} non-drawing region(s): caption, signatures,"
             " plate marks or specks."
         )
+    for entry, (_, length) in zip(params.get("tailoff", []), tails, strict=True):
+        notes.append(
+            f"{entry.get('what', 'Stroke end')} clipped by the scan's trimmed page edge thinned"
+            f" out along its brush strokes over {round(length)} px."
+        )
     if tone.get("factor", 1) < 1:
         notes.append(
             f"Colour held to the scan: finish.py's saturation scaled by {tone['factor']:.2f}."
@@ -391,7 +411,12 @@ def main(folder):
     (folder / "disclosure.md").write_text("".join(f"- {n}\n" for n in notes))
 
     ok = all(r["ok"] for r in results.values())
-    (folder / "qa.json").write_text(json.dumps({"ok": ok, "limits": LIMITS, **results}, indent=2))
+    declared = [
+        {"what": e.get("what", "Stroke end"), "length_px": round(n), "corridor": c}
+        for e, (c, n) in zip(params.get("tailoff", []), tails, strict=True)
+    ]
+    report = {"ok": ok, "limits": LIMITS, **results, "tailoff": declared}
+    (folder / "qa.json").write_text(json.dumps(report, indent=2))
     for name, r in results.items():
         hidden = ("ok", "strong", "pale", "specks", "bbox", "blobs", "foxing")
         detail = {k: v for k, v in r.items() if k not in hidden}

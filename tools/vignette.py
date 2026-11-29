@@ -20,6 +20,8 @@ zone (polygons where the background is flattened; default everywhere), protect (
 never sampled as background and never matted: pale washes that are subject; their
 corners are rounded `round` times), drop
 (polygons removed outright: caption, signatures), fade ([polygon, px] as in plate.py),
+tailoff (a stroke clipped by the scan's trimmed page edge, thinned out along its own
+brush texture: see `tailoff` below),
 enclosed pockets always kept and page-toned (PR #322),
 t0/t1 (matte thresholds), reach (px from ink within which faint tone joined to it is
 kept), tol (final background tolerance), sigma, margin, close.
@@ -129,6 +131,67 @@ def field(px, mask, sigma):
     return np.stack(full, axis=-1)
 
 
+def run(entry):
+    """A tailoff's geometry: unit vectors along and across the stroke, run length, corridor.
+
+    `start` is on the stroke's axis where thinning begins, `end` where the stroke meets the
+    clip; `width` is the stroke's width across. The corridor is 1.5 times that wide and runs
+    from `start` to `past` px (default the run's length) beyond `end`.
+    """
+    (sx, sy), (ex, ey) = entry["start"], entry["end"]
+    length = float(np.hypot(ex - sx, ey - sy))
+    u = np.array([ex - sx, ey - sy]) / length
+    v = np.array([-u[1], u[0]])
+    side = 0.75 * entry["width"]
+    far = length + entry.get("past", length)
+    s = np.array([sx, sy], float)
+    corners = [s + v * side, s + u * far + v * side, s + u * far - v * side, s - v * side]
+    return u, v, length, [[float(x), float(y)] for x, y in corners]
+
+
+def tailoff(entry, D, k=0):
+    """Pixels to remove so a clipped stroke thins out along its own brush texture.
+
+    Along the run a pixel stays only while its darkness against the page (D, scaled to the
+    stroke's own ink at the start of the run) beats a threshold rising from 0 at `start` to
+    1 at the end of its strand, so the lighter grain goes first and the end breaks up the
+    way a dry brush does.
+    The stroke is split across into strands `strand` px wide, each with its own length,
+    shorter toward the sides, so the end breaks into streaks that stop at different points
+    instead of a geometric point or a blunt front. Past a strand's length everything goes.
+    The jitter is a fixed hash of the strand and entry number, so a recut is identical.
+    Nothing outside the corridor changes. Removed pixels are treated as `drop`.
+    """
+    h, w = D.shape
+    u, v, length, corners = run(entry)
+    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    x0, y0 = max(0, int(min(xs)) - 2), max(0, int(min(ys)) - 2)
+    x1, y1 = min(w, int(max(xs)) + 3), min(h, int(max(ys)) + 3)
+    removed = np.zeros((h, w), bool)
+    if x0 >= x1 or y0 >= y1:
+        return removed
+    inside = region([corners], (w, h))[y0:y1, x0:x1]
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    dx, dy = xx - entry["start"][0], yy - entry["start"][1]
+    t = dx * u[0] + dy * u[1]  # px along the stroke from start
+    a = dx * v[0] + dy * v[1]  # signed px across it
+    half = entry["width"] / 2
+    dark = D[y0:y1, x0:x1]  # unblurred: the scan's own grain is the brush texture
+    head = inside & (t >= 0) & (t < 0.2 * length) & (np.abs(a) < 0.8 * half)
+    ink = float(np.percentile(dark[head], 97)) if head.any() else float(dark.max())
+    d = np.clip(dark / max(ink, 1.0), 0, 1)
+    step = entry.get("strand", 3)
+    centres = np.arange(-1.5 * half, 1.5 * half + step, step)
+    i = np.arange(len(centres))
+    jitter = np.modf(np.abs(np.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453))[0]
+    reach = np.convolve(0.35 + 0.65 * jitter, [0.25, 0.5, 0.25], mode="same")
+    reach *= np.clip(1 - 0.7 * (centres / half) ** 2, 0.15, 1)
+    tt = np.clip(t, 0, None) / (np.interp(a, centres, reach) * length)
+    keep = (tt < 1) & (d > tt)
+    removed[y0:y1, x0:x1] = inside & (t > 0) & ~keep
+    return removed
+
+
 def main(folder):
     p = json.loads((folder / "params.json").read_text())
     px = np.asarray(Image.open(folder / "crop.png").convert("RGB"), np.float32)
@@ -156,6 +219,12 @@ def main(folder):
 
     # 2. the drawing: whatever is not page tone now
     D = np.abs(flat - PAPER).max(axis=2)
+    # A stroke clipped by the scan's trimmed page edge thins out along its own texture; the
+    # removed pixels are declared like `drop` (never painted toward page tone, rule 13).
+    tail = np.zeros((h, w), bool)
+    for k, entry in enumerate(p.get("tailoff", [])):
+        tail |= tailoff(entry, D, k)
+    dropped = dropped | tail
     noise = float(np.percentile(D[background], 95))
     t0 = p.get("t0", noise + 1)
     t1 = p.get("t1", t0 + 10)
@@ -241,6 +310,7 @@ def main(folder):
     debug[kept] = (255, 255, 255)
     debug[solid & ~subject] = (255, 0, 0)
     debug[background & ~envelope] = (0, 60, 0)
+    debug[tail & (D > t1)] = (255, 0, 255)
     Image.fromarray(debug).save(folder / "debug-mask.png")
     stats = {
         "background_fraction": float(background.mean()),
@@ -249,6 +319,7 @@ def main(folder):
         "drawing_px": int(kept.sum()),
         "unconnected_px": lost,
         "halo_px": halo_px,
+        "tailoff_px": int(tail.sum()),
     }
     (folder / "cut-stats.json").write_text(json.dumps(stats, indent=2))
 

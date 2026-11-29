@@ -35,6 +35,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 17. A wider outline brings back foxing | Old against new cut before showing; `qa.py` *lost* specks |
 | 18. Check at the size the maintainer sees | `erased.jpg` shipped column; agent's close-ups; review page |
 | 19. Circles say where, not everything | Agent's whole-plate pass after each review |
+| 20. A stroke clipped by the page edge is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
 
 Also not optional:
 - Seeds are in **working-crop** px: `plate.py` shrinks a crop to 2400 px on its long side, so
@@ -177,6 +178,17 @@ white paper, where there is an outline to follow.
     cause, then look for that cause across the whole plate. Every circle on #348 had one
     cause, and looking for it found a fault nobody circled (rule 15).
 
+20. **A stroke clipped by the scan's page edge is thinned along its own texture, never
+    shaped into a point.** Where a scan's trimmed page edge cuts through a branch or stalk,
+    the cut must not end it with a straight front (rule 10), and a wedge-shaped `drop` with
+    a `fade` reads as a sharpened pencil point. Fading it is no answer either: `fade`
+    paints the drawing toward page tone, which the *erased* check rightly fails (rule 13).
+    Give the end a `tailoff` instead: over a run back from the clip the stroke's lighter
+    grain goes first and the strands toward its sides stop sooner, so it breaks up the way
+    a dry brush does. Compare it at full and shipped size with an uncut copy of the same
+    plate where one exists. `qa.py` counts the run as a declared removal and writes one
+    line for each into `disclosure.md`, which goes in the PR.
+
 ## How to recut with vignette.py
 
 A candidate is a folder holding `crop.png` (from `plate.py crop`), `spec.json` (the approved
@@ -201,6 +213,19 @@ a fresh review and sign-off.
   Draw them just outside the paint, or a few px inside where the area meets open page (rule 16).
 - `drop`: polygons removed outright: caption, signatures, an ink speck.
 - `fade`: `[polygon, px]` as in `plate.py`, where a wash has no edge of its own.
+- `tailoff`: strokes clipped by the scan's trimmed page edge (rule 20), each
+  `{"what": "Branch end", "start": [x, y], "end": [x, y], "width": px}`. `start` is on the
+  stroke's axis where thinning begins, `end` on the axis where the stroke meets the clip,
+  and `width` the stroke's width across. Along the run a pixel stays only while its
+  darkness against the page beats a threshold that rises from nothing at `start`; the
+  stroke is split across into strands (`strand` px, default 3), each with its own fixed
+  length, shorter toward the sides, and everything is gone by `end`. The corridor is 1.5 x
+  `width` across and runs on `past` px beyond `end` (default the run's length); nothing
+  outside it is removed. Removed pixels are treated as `drop`: `qa.py` excludes the
+  corridor from *lost* and *erased*, lists it under `tailoff` in `qa.json`, and adds one
+  line per entry to `disclosure.md`. `what` names the stroke in that line (default
+  "Stroke end"). 60 px was enough for a 45 to 55 px branch. `debug-mask.png` shows
+  removed ink in magenta.
 - `zone`: polygons to flatten in, when the page should not be estimated everywhere.
 - `reach`: px from ink within which faint tone joined to the drawing is kept (default 48).
 
