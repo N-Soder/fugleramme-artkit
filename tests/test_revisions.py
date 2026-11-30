@@ -7,7 +7,7 @@ from test_boxing import GEOMETRY, imported
 from test_imports import PLATE, reviewable
 from test_review import boxed
 
-from fugart import boxing, cutout, imports, review, revisions, store
+from fugart import boxing, cutout, fetch, imports, review, revisions, sources, store
 
 assert imported and reviewable and boxed
 
@@ -260,3 +260,36 @@ def test_rebox_refuses_a_box_edited_outside_the_journal(candidate, monkeypatch):
 def imports_cut(workspace):
     with store.connect(workspace, readonly=True) as db:
         return imports.show(db, "Welcome Swallow")["record"]["cut"]
+
+
+def test_replace_succeeds_when_previous_cut_was_manual(candidate, monkeypatch):
+    workspace, root, folder = candidate
+    old = workspace / "work/cuts/hirundo-neoxena/r001"
+    (old / "manual.png").write_bytes((old / "final.png").read_bytes())
+    (old / "crop.png").unlink()
+    (old / "cut.png").unlink()
+    with store.connect(workspace) as db:
+        db.execute(
+            "DELETE FROM artifacts WHERE species_key='hirundo-neoxena' AND kind IN ('crop', 'cut')"
+        )
+        db.execute(
+            "UPDATE artifacts SET kind='manual', path='work/cuts/hirundo-neoxena/r001/manual.png' "
+            "WHERE species_key='hirundo-neoxena' AND kind='final'"
+        )
+        source = sources.current(db, "hirundo-neoxena")
+        scan_row = db.execute(
+            "SELECT record_json FROM downloads WHERE source_id=?", (source["id"],)
+        ).fetchone()
+        scan_file = fetch.scan_path(workspace, json.loads(scan_row[0])["path"])
+    (folder / "spec.json").write_text(json.dumps({"scan": str(scan_file), "box": [0, 0, 1, 1]}))
+
+    def fake_crop(_root, _ws, spec):
+        shutil.copyfile(folder / "crop.png", spec.parent / "crop.png")
+        return {"returncode": 0, "stdout": "cropped", "stderr": ""}
+
+    monkeypatch.setattr(revisions, "native_crop", fake_crop)
+
+    replaced = replace(candidate)
+    assert replaced["cut_revision"] == 2
+    assert replaced["geometry_entry"]["box"] == [0.1, 0.2, 0.8, 0.9]
+    assert (root / PLATE).is_file()

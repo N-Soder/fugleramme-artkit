@@ -229,8 +229,17 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             name: sources.sha256(candidate / name) for name in ("crop.png", "cut.png", "final.png")
         }
         recrop = None
-        if not same_pixels(candidate / "crop.png", old / "crop.png"):
-            recrop = recrop_plan(candidate, old, fetch.scan_path(workspace, scan["path"]))
+        scan_file = fetch.scan_path(workspace, scan["path"])
+        if (old / "crop.png").is_file():
+            if not same_pixels(candidate / "crop.png", old / "crop.png"):
+                recrop = recrop_plan(candidate, old, scan_file)
+        elif (candidate / "spec.json").is_file():
+            spec = json.loads((candidate / "spec.json").read_text())
+            if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
+                raise ValueError(f"recrop spec scan must be the approved scan: {scan_file}")
+            recrop = {"spec": spec, "frames": None}
+        else:
+            raise ValueError("replacement must retain the original approved scan crop pixels")
         with Image.open(candidate / "crop.png") as crop, Image.open(candidate / "cut.png") as cut:
             if crop.size != cut.size or cut.mode != "RGBA" or not cut.getchannel("A").getbbox():
                 raise ValueError("replacement cut must be RGBA in original crop coordinates")
@@ -292,13 +301,17 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         from . import boxing
 
         trimmed = boxing.measure(root, workspace, str(staged))
-        entry = {
-            "box": project_box(
+        if (old / "cut.png").is_file():
+            projected_box = project_box(
                 old / "cut.png",
                 folder / "cut.png",
                 before["geometry_entry"]["box"],
                 recrop and recrop["frames"],
-            ),
+            )
+        else:
+            projected_box = list(before["geometry_entry"]["box"])
+        entry = {
+            "box": projected_box,
             "cut": trimmed,
         }
         geometry_after = geometry_before | {made["manifest_key"]: entry}
