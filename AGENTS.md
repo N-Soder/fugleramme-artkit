@@ -42,7 +42,7 @@ the command you are about to run.
 4. `fugart import`, propose a box with `fugart box --propose` if asked, `fugart review build`.
 5. Leave a one-line note per bird on what to look at first (`fugart note SPECIES --text "..."`),
    then point the person at `fugart ui` for the final decision.
-6. Resolve each feedback note with `fugart feedback --resolve ID --notes "what changed"`.
+6. Resolve each feedback note with `fugart feedback --resolve ID --notes "what changed" --by NAME`.
 
 ## Development
 

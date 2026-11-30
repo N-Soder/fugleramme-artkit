@@ -1,6 +1,8 @@
 """fugart ui: the page's API calls the same gates as the CLI, and nothing else gets in."""
 
 import json
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -170,3 +172,37 @@ def test_a_settled_box_cannot_be_redrawn_from_the_page(server):
     # the fixture bird was imported, not replaced, so its box is settled
     status, raw = call(base + "/api/box", body, token)
     assert status == 400 and b"box" in raw
+
+
+def test_feedback_maps_plate_coordinates_to_crop_space(server):
+    workspace, _, base, token = server
+    stats_path = workspace / "work/cuts/hirundo-neoxena/r001/cut-stats.json"
+    stats_path.write_text(
+        json.dumps(
+            {
+                "plate_transform": {
+                    "trim_bbox": [100, 200, 900, 1400],
+                    "scale": 0.5,
+                    "pad": 40,
+                    "plate_size": [480, 680],
+                }
+            }
+        )
+    )
+    note = {
+        "species": "hirundo-neoxena",
+        "gate": "final",
+        "notes": "Notch at (140, 240); ignore out-of-range (9999, 9999)",
+        "reviewer": "Reviewer",
+    }
+    status, raw = call(base + "/api/feedback", note, token)
+    assert status == 200, raw
+    listed = cli(workspace, "feedback", "--json")
+    assert listed[0]["mapped_coords"] == [{"ui": [140, 240], "crop": [300, 600]}]
+    plain = subprocess.run(
+        [sys.executable, "-m", "fugart.cli", "--workspace", str(workspace), "feedback"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "(140, 240) -> (300, 600)" in plain.stdout

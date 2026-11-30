@@ -13,6 +13,7 @@ POST must carry the per-launch token embedded in the page.
 import hashlib
 import json
 import mimetypes
+import re
 import secrets
 import threading
 import unicodedata
@@ -96,6 +97,48 @@ def feedback_path(workspace: Path) -> Path:
     return workspace / "work/feedback.jsonl"
 
 
+def plate_transform(workspace: Path, key: str) -> dict | None:
+    cuts_dir = workspace / "work/cuts" / key
+    if cuts_dir.is_dir():
+        for rev in sorted(cuts_dir.glob("r*"), reverse=True):
+            stats_path = rev / "cut-stats.json"
+            if stats_path.is_file():
+                try:
+                    data = json.loads(stats_path.read_text())
+                except (OSError, ValueError):
+                    continue
+                if isinstance(data.get("plate_transform"), dict):
+                    return data["plate_transform"]
+    db_path = workspace / ".fugart/state.sqlite3"
+    if db_path.is_file():
+        with store.connect(workspace, readonly=True) as db:
+            built = review.show(db, workspace, key)
+            if built and isinstance(built.get("record", {}).get("plate_transform"), dict):
+                return built["record"]["plate_transform"]
+    return None
+
+
+def map_plate_coords(notes: str, transform: dict | None) -> list[dict]:
+    if not transform:
+        return []
+    bbox = transform.get("trim_bbox")
+    scale = transform.get("scale")
+    pad = transform.get("pad", 40)
+    if not bbox or not scale:
+        return []
+    x0, y0 = bbox[0], bbox[1]
+    plate_size = transform.get("plate_size")
+    mapped = []
+    for xs, ys in re.findall(r"(?<!\d)(\d{1,4})\s*,\s*(\d{1,4})(?!\d)", notes):
+        ux, uy = int(xs), int(ys)
+        if plate_size and not (0 <= ux <= plate_size[0] and 0 <= uy <= plate_size[1]):
+            continue
+        cx = round(x0 + (ux - pad) / scale)
+        cy = round(y0 + (uy - pad) / scale)
+        mapped.append({"ui": [ux, uy], "crop": [cx, cy]})
+    return mapped
+
+
 def feedback(workspace: Path, key: str | None = None, *, open_only: bool = False) -> list[dict]:
     """Notes in the order they were left, each with its resolution if it has one."""
     notes, resolved = {}, {}
@@ -104,6 +147,7 @@ def feedback(workspace: Path, key: str | None = None, *, open_only: bool = False
             resolved[entry["resolves"]] = entry
         else:
             notes[entry["id"]] = entry
+    transforms: dict[str, dict | None] = {}
     out = []
     for entry in notes.values():
         entry = entry | {"resolution": resolved.get(entry["id"])}
@@ -111,6 +155,11 @@ def feedback(workspace: Path, key: str | None = None, *, open_only: bool = False
             continue
         if open_only and entry["resolution"]:
             continue
+        species = entry["species"]
+        if species not in transforms:
+            transforms[species] = plate_transform(workspace, species)
+        if coords := map_plate_coords(entry["notes"], transforms[species]):
+            entry = entry | {"mapped_coords": coords}
         out.append(entry)
     return out
 

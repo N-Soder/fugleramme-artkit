@@ -334,6 +334,12 @@ def display(command: str, result) -> None:
             state = "resolved" if note["resolution"] else "open"
             print(f"{note['id']}  {note['species']:30} {note['gate']:8} {state:8} {note['by']}")
             print(f"    {note['notes']}")
+            if note.get("mapped_coords"):
+                coords = "; ".join(
+                    f"({m['ui'][0]}, {m['ui'][1]}) -> ({m['crop'][0]}, {m['crop'][1]})"
+                    for m in note["mapped_coords"]
+                )
+                print(f"    crop.png coords: {coords}")
         print("" if result else "No open feedback.", end="\n" if not result else "")
     elif command == "note":
         if not result:
