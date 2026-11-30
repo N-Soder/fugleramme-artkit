@@ -160,14 +160,15 @@ def cut_files(workspace: Path, current: dict | None) -> dict:
 
 def bird(workspace: Path, key: str) -> dict:
     with store.connect(workspace, readonly=True) as db:
-        about = store.show_species(db, key)
+        reading = review.Reading(db)
+        about = store.show_species(db, key, reading)
         key = about["key"]
         root = Path(store.config(db)["upstream_path"])
         source = sources.show(db, key)
         cuts = cutout.show(db, workspace, key) or {"current": None, "revisions": []}
         made = imports.show(db, key)
         box = boxing.show(db, key)
-        built = review.show(db, workspace, key)
+        built = reading.show(workspace, key)
     # A cut from an earlier source revision is history, not this bird's cut.
     current = cuts["current"] if cuts["current"] and not cuts["current"]["superseded"] else None
     files = cut_files(workspace, current)
@@ -236,9 +237,10 @@ def bird(workspace: Path, key: str) -> dict:
 
 def overview(workspace: Path) -> dict:
     with store.connect(workspace, readonly=True) as db:
-        status = store.status(db)
+        reading = review.Reading(db)
+        status = store.status(db, reading)
         batches = [
-            store.show_batch(db, row[0])
+            store.show_batch(db, row[0], reading)
             for row in db.execute("SELECT id FROM batches ORDER BY created_at DESC")
         ]
         root = Path(store.config(db)["upstream_path"])
