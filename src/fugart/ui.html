@@ -99,6 +99,9 @@ main { overflow: auto; padding: 28px 36px 60px; }
 .decide .form .act { display: flex; flex-direction: column; gap: 6px; align-items: stretch; max-width: 220px; }
 .decide .form .act.inline { flex-direction: row; flex-wrap: wrap; align-items: center; max-width: none; }
 .decide .btn.go { padding: 9px 18px; }
+.agentnote { display: flex; gap: 10px; align-items: baseline; border-left: 3px solid var(--sky); padding: 2px 0 2px 12px; margin: 0 0 14px; font-size: 13px; }
+.agentnote b { flex: none; font-weight: 600; color: var(--sky); }
+.agentnote span { min-width: 0; overflow-wrap: anywhere; }
 .pill.ask { background: var(--ochre); color: var(--sheet); font-weight: 600; }
 .facts { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 18px; }
 .facts dt { font-size: 12px; }
@@ -362,6 +365,11 @@ function decision(kind, title, body = "") {
     <div class="head">${label ? `<span class="pill ${pill}">${label}</span>` : ""}<b>${title}</b></div>${body}</section>`;
 }
 const when = (at) => esc(String(at || "").slice(0, 16).replace("T", " "));
+// One line from the agent about the cut on show. It sits outside the decision box.
+function agentNote(b) {
+  const n = b.cut?.note;
+  return n ? `<div class="agentnote" title="Left by ${esc(n.by)}, ${when(n.at)}, on cut r${String(n.cut_revision).padStart(3, "0")}. A note, not an approval."><b>Agent note</b><span>${esc(n.text)}</span></div>` : "";
+}
 // Approvals are recorded under the Reviewer field; the name is shown beside each button.
 const signedAs = () => $("#who").value.trim() || "no name yet: fill in Reviewer, top right";
 function approvalForm(what, tick, button) {
@@ -446,7 +454,7 @@ function gateCut(el, b) {
   ].filter((l) => l[2]);
   if (!layers.find((l) => l[0] === state.layer)) state.layer = layers[0]?.[0];
   const qa = c.qa;
-  el.innerHTML = decision("none", "No approval at this step. Look at the whole cut at full size; it moves on when the agent files it upstream, or send it back below.") + `<div class="panel">
+  el.innerHTML = agentNote(b) + decision("none", "No approval at this step. Look at the whole cut at full size; it moves on when the agent files it upstream, or send it back below.") + `<div class="panel">
     <div>
       <div class="tools">
         <div class="seg" id="layers">${layers.map(([k, name]) => `<button data-k="${k}" class="${state.layer === k ? "on" : ""}">${name}</button>`).join("")}</div>
@@ -739,7 +747,7 @@ function gateFinal(el, b) {
       : rv
         ? decision("wait", "The review is stale: rebuild it, then approve", `<p>Something it was built from changed since.</p>${buildBtn("Rebuild review")}`)
         : decision("wait", "No review to approve yet", `<p>${canBuild ? "Build it to see the plate on the frame." : "Box the bird first."}</p>${buildBtn("Build review")}`);
-  el.innerHTML = top + `<div class="panel ${rv ? "" : "wide"}">
+  el.innerHTML = agentNote(b) + top + `<div class="panel ${rv ? "" : "wide"}">
     <div>${layered ? viewerHtml(rv) : ""}${rv && rv.files["preview/panel.png"] ? `
       <div class="previews">
         <figure style="margin:0"><img src="${file(rv.files["preview/panel.png"])}" alt="On the e-ink panel"><figcaption class="hint">On the e-ink panel</figcaption></figure>

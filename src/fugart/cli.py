@@ -184,6 +184,15 @@ def parser() -> argparse.ArgumentParser:
     notes.add_argument("--notes", default="")
     notes.add_argument("--by", default="")
     notes.add_argument("--json", action="store_true")
+    agent_note = commands.add_parser(
+        "note", help="one line on the bird's current cut for the reviewer; never an approval"
+    )
+    agent_note.add_argument("species")
+    change = agent_note.add_mutually_exclusive_group()
+    change.add_argument("--text", help=f"set the note (one line, {ui.NOTE_LIMIT} characters)")
+    change.add_argument("--clear", action="store_true", help="remove the note")
+    agent_note.add_argument("--by", default="agent", help="who it is from (default %(default)s)")
+    agent_note.add_argument("--json", action="store_true")
     return command
 
 
@@ -250,6 +259,10 @@ def execute(args: argparse.Namespace):
             with store.connect(workspace, readonly=True) as db:
                 key = store.find_species(db, args.species)["key"]
         return ui.feedback(workspace, key, open_only=not args.all)
+    if args.command == "note":
+        if args.text is not None or args.clear:
+            return ui.leave_note(workspace, args.species, args.text, args.by)
+        return ui.show_note(workspace, args.species)
     if args.command == "batch" and args.batch_command == "create":
         return store.create_batch(workspace, args.id, args.species)
     with store.connect(workspace, readonly=True) as db:
@@ -322,6 +335,14 @@ def display(command: str, result) -> None:
             print(f"{note['id']}  {note['species']:30} {note['gate']:8} {state:8} {note['by']}")
             print(f"    {note['notes']}")
         print("" if result else "No open feedback.", end="\n" if not result else "")
+    elif command == "note":
+        if not result:
+            print("No agent note on the current cut.")
+        elif result.get("cleared"):
+            print(f"Cleared the agent note on cut r{result['cut_revision']:03}.")
+        else:
+            print(f"Agent note on cut r{result['cut_revision']:03}, by {result['by']}:")
+            print(f"    {result['text']}\n(A note, not an approval.)")
     elif command == "ui":
         print(f"Stopped {result['url']}")
     else:

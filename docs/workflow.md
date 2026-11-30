@@ -85,6 +85,21 @@ agent lists the queue with `fugart feedback` and closes each note with
 `fugart feedback --resolve ID --notes "what changed" --by NAME`. Nothing is posted upstream
 from the page.
 
+An agent can leave one line on a bird's current cut, the single biggest thing to notice:
+
+```bash
+uv run fugart note 'Welcome Swallow' --text 'Left tail streamer is faint in the scan' --by NAME
+uv run fugart note 'Welcome Swallow'            # print it
+uv run fugart note 'Welcome Swallow' --clear    # remove it
+```
+
+It shows as "Agent note" above the decision on the cut and final steps. It is one line of at
+most 120 characters, and `--by` defaults to `agent`. Setting it again replaces what is shown.
+The note belongs to one cut revision, so a recut or replace hides it; a bird with no current
+cut (none made, or made from a superseded source) cannot have one. Notes are kept in
+`work/notes.jsonl`, which is only added to. A note is not an approval: it changes no phase,
+approval or review evidence, and does not make a review stale.
+
 The server listens on 127.0.0.1 only, rejects other Host headers, and accepts a POST only
 with the token embedded in the page it served.
 
