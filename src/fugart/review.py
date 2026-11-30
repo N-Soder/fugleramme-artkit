@@ -64,7 +64,7 @@ def accounted_revision(db: sqlite3.Connection, root: Path) -> str:
 def snapshot(
     db: sqlite3.Connection, workspace: Path, bird: dict, reading: Reading | None = None
 ) -> dict:
-    root = Path(store.config(db)["upstream_path"])
+    root = store.checkout_for_species(db, bird["key"])
     imported = imports.show(db, bird["key"])
     boxed = boxing.show(db, bird["key"])
     source = sources.current(db, bird["key"])
@@ -197,7 +197,7 @@ def build(workspace: Path, identifier: str) -> dict:
         ):
             raise ValueError("review requires an active unblocked boxed bird")
         before = snapshot(db, workspace, bird)
-        root = Path(store.config(db)["upstream_path"])
+        root = store.checkout_for_species(db, bird["key"])
         cut = workspace / f"work/cuts/{bird['key']}/r{before['cut_revision']:03d}"
         if not (cut / "crop.png").is_file() or not (cut / "cut.png").is_file():
             raise ValueError(

@@ -448,7 +448,73 @@ def show_batch(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
         ON s.key=m.species_key WHERE m.batch_id=? ORDER BY s.key""",
         (identifier,),
     )
-    return dict(row) | {"members": effective_species(db, members, reading)}
+    return dict(row) | {
+        "members": effective_species(db, members, reading),
+        "worktree": batch_worktrees(db).get(identifier),
+    }
+
+
+def batch_worktrees(db: sqlite3.Connection) -> dict[str, dict]:
+    row = db.execute("SELECT value FROM meta WHERE key='batch_worktrees'").fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def checkout_for_species(db: sqlite3.Connection, key: str) -> Path:
+    row = db.execute("SELECT batch_id FROM batch_members WHERE species_key=?", (key,)).fetchone()
+    if row:
+        entry = batch_worktrees(db).get(row[0])
+        if entry:
+            return Path(entry["path"]).resolve()
+    return Path(config(db)["upstream_path"]).resolve()
+
+
+def set_batch_worktree(
+    workspace: Path,
+    identifier: str,
+    path: Path | None = None,
+    *,
+    branch: str | None = None,
+    base: str = "HEAD",
+    clear: bool = False,
+) -> dict:
+    with mutation_lock(workspace), connect(workspace) as db:
+        if not db.execute("SELECT 1 FROM batches WHERE id=?", (identifier,)).fetchone():
+            raise ValueError(f"unknown batch: {identifier}")
+        worktrees = batch_worktrees(db)
+        now = datetime.now(UTC).isoformat()
+        if clear:
+            worktrees.pop(identifier, None)
+            db.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('batch_worktrees', ?)",
+                (json.dumps(worktrees, sort_keys=True),),
+            )
+            db.execute(
+                "INSERT INTO events (species_key, batch_id, action, created_at, notes) "
+                "VALUES (NULL, ?, 'batch-worktree-cleared', ?, '')",
+                (identifier, now),
+            )
+            return show_batch(db, identifier)
+        root = Path(config(db)["upstream_path"])
+        dest = (path or (root.parent / f"{root.name}-{identifier}")).resolve()
+        if not dest.exists():
+            upstream.create_worktree(root, dest, branch=branch or identifier, base=base)
+        upstream.validate_checkout(dest, workspace)
+        current_branch = upstream.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], dest)
+        worktrees[identifier] = {
+            "path": str(dest),
+            "branch": branch or current_branch,
+            "base": base,
+        }
+        db.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('batch_worktrees', ?)",
+            (json.dumps(worktrees, sort_keys=True),),
+        )
+        db.execute(
+            "INSERT INTO events (species_key, batch_id, action, created_at, notes) "
+            "VALUES (NULL, ?, 'batch-worktree', ?, ?)",
+            (identifier, now, f"{dest} ({worktrees[identifier]['branch']})"),
+        )
+        return show_batch(db, identifier)
 
 
 def create_batch(workspace: Path, identifier: str, names: list[str]) -> dict:

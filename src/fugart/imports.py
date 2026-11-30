@@ -7,6 +7,7 @@ one that shows no trace of the attempt is imported again.
 
 import json
 import re
+import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,9 +53,12 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
             expected[path] = head_json(root, path)
         return expected[path]
 
+    resolved_root = root.resolve()
     for row in db.execute(
-        "SELECT kind, record_json FROM operations WHERE state='complete' ORDER BY id"
+        "SELECT species_key, kind, record_json FROM operations WHERE state='complete' ORDER BY id"
     ):
+        if store.checkout_for_species(db, row["species_key"]) != resolved_root:
+            continue
         made = json.loads(row["record_json"])
         if row["kind"] in ("import", "replace"):
             hashes[made["plate"]] = made["plate_sha256"]
@@ -99,7 +103,7 @@ def plan(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
     if not bird["active"] or bird["blocked_reason"] or bird["state"] != "needs-review":
         raise ValueError("import requires an active, unblocked bird at needs-review")
     settings = store.config(db)
-    root = Path(settings["upstream_path"])
+    root = store.checkout_for_species(db, bird["key"])
     source, _ = cutout.approved_scan(db, workspace, bird)
     current = cutout.show(db, workspace, bird["key"])["current"]
     if not current or not current["intact"]:
@@ -262,7 +266,7 @@ def run(workspace: Path, identifier: str) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         bird = store.find_species(db, identifier)
-        root = Path(store.config(db)["upstream_path"])
+        root = store.checkout_for_species(db, bird["key"])
         upstream.validate_checkout(root, workspace)
         if pending := db.execute(PENDING, (bird["key"],)).fetchone():
             record = json.loads(pending["record_json"])
@@ -287,3 +291,105 @@ def show(db: sqlite3.Connection, identifier: str) -> dict | None:
         (key, withdrawn(db, key)),
     ).fetchone()
     return row and dict(row) | {"record": json.loads(row["record_json"])}
+
+
+def export_batches(
+    workspace: Path,
+    batch_ids: list[str],
+    target: Path | None = None,
+    *,
+    worktree: bool = False,
+    branch: str | None = None,
+    base: str = "HEAD",
+) -> dict:
+    """Export only the named batches' plates, manifest entries, and geometry entries."""
+    batches = list(dict.fromkeys(b.strip() for b in batch_ids if b.strip()))
+    if not batches:
+        raise ValueError("export needs at least one batch id")
+    with store.connect(workspace, readonly=True) as db:
+        store.require_operations(db)
+        root = Path(store.config(db)["upstream_path"])
+        species_keys: set[str] = set()
+        for bid in batches:
+            if not db.execute("SELECT 1 FROM batches WHERE id=?", (bid,)).fetchone():
+                raise ValueError(f"unknown batch: {bid}")
+            rows = db.execute(
+                "SELECT species_key FROM batch_members WHERE batch_id=?", (bid,)
+            ).fetchall()
+            species_keys.update(row["species_key"] for row in rows)
+        dest = (target or (workspace / "work/export" / "-".join(batches))).resolve()
+        if worktree and not dest.exists():
+            upstream.create_worktree(root, dest, branch=branch, base=base)
+        dest.mkdir(parents=True, exist_ok=True)
+        base_root = dest if (dest / ".git").exists() else root
+
+        plates: dict[str, tuple[str, str, Path]] = {}
+        other_plates: set[str] = set()
+        manifests: dict[str, dict] = {}
+        geometries: dict[str, dict] = {}
+        for row in db.execute(
+            "SELECT species_key, kind, record_json FROM operations "
+            "WHERE state='complete' AND kind IN ('import', 'replace', 'box') ORDER BY id"
+        ):
+            made = json.loads(row["record_json"])
+            key = row["species_key"]
+            if key not in species_keys:
+                if row["kind"] in ("import", "replace") and "plate" in made:
+                    other_plates.add(made["plate"])
+                continue
+            if row["kind"] in ("import", "replace"):
+                plates[key] = (
+                    made["plate"],
+                    made["plate_sha256"],
+                    store.checkout_for_species(db, key),
+                )
+                manifests.setdefault(made["manifest"], {})[made["manifest_key"]] = made[
+                    "manifest_entry"
+                ]
+            if row["kind"] in ("box", "replace") and "geometry" in made:
+                geometries.setdefault(made["geometry"], {})[made["geometry_key"]] = made[
+                    "geometry_entry"
+                ]
+
+        copied: list[str] = []
+        for key, (plate_rel, digest, src_root) in sorted(plates.items()):
+            src = src_root / plate_rel
+            if not src.is_file():
+                raise ValueError(f"missing plate for {key}: {plate_rel}")
+            if sources.sha256(src) != digest:
+                raise ValueError(f"plate hash mismatch for {key}: {plate_rel}")
+            out = dest / plate_rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, out)
+            copied.append(plate_rel)
+
+        # If exporting into a git repo/worktree, ensure plates from excluded batches are not left untracked.
+        if (dest / ".git").exists():
+            for plate_rel in other_plates - {p for p, _, _ in plates.values()}:
+                candidate = dest / plate_rel
+                if candidate.is_file() and not upstream.run(
+                    ["git", "ls-files", "--", plate_rel], dest
+                ):
+                    candidate.unlink()
+
+        for rel, updates in sorted(manifests.items()):
+            out = dest / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            merged = head_json(base_root, rel) | updates
+            out.write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n")
+            copied.append(rel)
+
+        for rel, updates in sorted(geometries.items()):
+            out = dest / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            merged = head_json(base_root, rel) | updates
+            out.write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n")
+            copied.append(rel)
+
+        return {
+            "batches": batches,
+            "target": str(dest),
+            "exported": sorted(plates),
+            "skipped": sorted(species_keys - plates.keys()),
+            "files": sorted(copied),
+        }

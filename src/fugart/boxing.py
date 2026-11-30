@@ -92,7 +92,7 @@ def plan(db: sqlite3.Connection, workspace: Path, bird: dict, port: int) -> dict
     if not imported or imported["state"] != "complete":
         raise ValueError("box requires a completed import journal")
     made = imported["record"]
-    root = Path(store.config(db)["upstream_path"])
+    root = store.checkout_for_species(db, bird["key"])
     source = sources.current(db, bird["key"])
     current = cutout.show(db, workspace, bird["key"])["current"]
     if (
@@ -221,7 +221,7 @@ def run(workspace: Path, identifier: str, port: int = 8081) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         bird = store.find_species(db, identifier)
-        root = Path(store.config(db)["upstream_path"])
+        root = store.checkout_for_species(db, bird["key"])
         upstream.validate_checkout(root, workspace)
         if pending := db.execute(PENDING, (bird["key"],)).fetchone():
             record = json.loads(pending["record_json"])
@@ -274,7 +274,7 @@ def propose(
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         bird = store.find_species(db, identifier)
-        root = Path(store.config(db)["upstream_path"])
+        root = store.checkout_for_species(db, bird["key"])
         upstream.validate_checkout(root, workspace)
         pending = db.execute(PENDING, (bird["key"],)).fetchone()
         if pending:

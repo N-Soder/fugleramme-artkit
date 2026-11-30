@@ -296,3 +296,75 @@ def test_revalidation_preview_tampering_refuses_import(reviewable):
     (workspace / made["record"]["folder"] / "preview.png").write_bytes(b"changed")
     assert "revalidat" in bring_in(workspace, ok=False)
     assert plates(root) == []
+
+
+def test_export_batches_isolates_selected_batches_in_worktree(reviewable, tmp_path):
+    workspace, root = reviewable
+    completed_neighbor(workspace, root, boxed=True)
+    with store.connect(workspace) as db:
+        db.execute("UPDATE operations SET species_key='coloeus-monedula' WHERE state='complete'")
+        db.execute("INSERT INTO batches VALUES ('au-01', 'fixture', '2026-10-11')")
+        db.execute("INSERT INTO batches VALUES ('au-02', 'fixture', '2026-10-11')")
+        db.execute("INSERT INTO batch_members VALUES ('au-01', 'hirundo-neoxena')")
+        db.execute("INSERT INTO batch_members VALUES ('au-02', 'coloeus-monedula')")
+    assert bring_in(workspace)["phase"] == "imported"
+
+    wt = tmp_path / "wt-au01"
+    exported = cli(workspace, "export", "--batch", "au-01", "--to", str(wt), "--worktree", "--json")
+    assert exported["exported"] == ["hirundo-neoxena"]
+    assert (wt / PLATE).is_file()
+    assert not (wt / "assets/artwork/classic/birds/coloeus-monedula.webp").exists()
+    manifest = json.loads((wt / MANIFEST).read_text())
+    assert "birds/hirundo-neoxena.webp" in manifest
+    assert "birds/coloeus-monedula.webp" not in manifest
+    assert not (wt / "assets/artwork/classic/geometry.json").exists()
+
+
+def test_batch_worktree_isolates_import_and_boxing_on_named_branch(reviewable, tmp_path):
+    workspace, root = reviewable
+    completed_neighbor(workspace, root, boxed=True)
+    with store.connect(workspace) as db:
+        db.execute("UPDATE operations SET species_key='coloeus-monedula' WHERE state='complete'")
+        db.execute("INSERT INTO batches VALUES ('au-03', 'fixture', '2026-10-11')")
+        db.execute("INSERT INTO batch_members VALUES ('au-03', 'hirundo-neoxena')")
+
+    wt = tmp_path / "wt-au03"
+    bound = cli(
+        workspace,
+        "batch",
+        "worktree",
+        "au-03",
+        "--path",
+        str(wt),
+        "--branch",
+        "chore/au-03",
+        "--json",
+    )
+    assert bound["worktree"]["branch"] == "chore/au-03"
+    assert (wt / ".git").exists()
+
+    # Importing Welcome Swallow writes to wt, leaving root's manifest free of hirundo-neoxena.
+    assert bring_in(workspace)["phase"] == "imported"
+    assert (wt / PLATE).is_file()
+    assert not (root / PLATE).exists()
+    assert "birds/hirundo-neoxena.webp" in json.loads((wt / MANIFEST).read_text())
+    assert "birds/hirundo-neoxena.webp" not in json.loads((root / MANIFEST).read_text())
+
+    # Boxing Welcome Swallow also targets wt cleanly.
+    boxed = cli(
+        workspace,
+        "box",
+        "Welcome Swallow",
+        "--propose",
+        "0.1",
+        "0.1",
+        "0.9",
+        "0.9",
+        "--notes",
+        "worktree box",
+        "--json",
+    )
+    assert boxed["phase"] == "boxed"
+    assert "birds/hirundo-neoxena.webp" in json.loads(
+        (wt / "assets/artwork/classic/geometry.json").read_text()
+    )

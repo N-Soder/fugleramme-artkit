@@ -202,7 +202,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         bird = store.find_species(db, identifier)
-        root = Path(store.config(db)["upstream_path"])
+        root = store.checkout_for_species(db, bird["key"])
         upstream.validate_checkout(root, workspace)
         pending = db.execute(
             "SELECT * FROM operations WHERE species_key=? AND kind='replace' AND state='started'",

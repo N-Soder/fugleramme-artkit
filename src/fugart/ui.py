@@ -242,7 +242,7 @@ def bird(workspace: Path, key: str) -> dict:
         reading = review.Reading(db)
         about = store.show_species(db, key, reading)
         key = about["key"]
-        root = Path(store.config(db)["upstream_path"])
+        root = store.checkout_for_species(db, key)
         source = sources.show(db, key)
         current = current_cut(db, workspace, key)
         made = imports.show(db, key)
@@ -341,8 +341,13 @@ def overview(workspace: Path) -> dict:
 def pull_request(workspace: Path, batch: str) -> dict:
     """What the PR would carry: the upstream diff and the drafted body. Nothing is posted."""
     with store.connect(workspace, readonly=True) as db:
-        members = store.show_batch(db, batch)["members"]
-        root = Path(store.config(db)["upstream_path"])
+        about = store.show_batch(db, batch)
+        members = about["members"]
+        root = (
+            Path(about["worktree"]["path"])
+            if about.get("worktree")
+            else Path(store.config(db)["upstream_path"])
+        )
     body = workspace / f"work/research/{batch}/pr-body.md"
     return {
         "batch": batch,

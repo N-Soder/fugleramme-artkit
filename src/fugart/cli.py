@@ -92,6 +92,13 @@ def parser() -> argparse.ArgumentParser:
     batch_show = batches.add_parser("show")
     batch_show.add_argument("id")
     batch_show.add_argument("--json", action="store_true")
+    batch_wt = batches.add_parser("worktree", help="bind a batch to its own git worktree/branch")
+    batch_wt.add_argument("id")
+    batch_wt.add_argument("--path", type=Path, help="worktree directory")
+    batch_wt.add_argument("--branch", help="branch name (created from --base if missing)")
+    batch_wt.add_argument("--base", default="HEAD", help="base ref for a new branch")
+    batch_wt.add_argument("--clear", action="store_true", help="unbind the batch worktree")
+    batch_wt.add_argument("--json", action="store_true")
     migrate = commands.add_parser("migrate", help="back up and upgrade the local state schema")
     migrate.add_argument("--json", action="store_true")
     source = commands.add_parser("source", help="record and review source/species/licence evidence")
@@ -193,6 +200,15 @@ def parser() -> argparse.ArgumentParser:
     change.add_argument("--clear", action="store_true", help="remove the note")
     agent_note.add_argument("--by", default="agent", help="who it is from (default %(default)s)")
     agent_note.add_argument("--json", action="store_true")
+    exp = commands.add_parser(
+        "export", help="export specific batches into a clean directory or git worktree"
+    )
+    exp.add_argument("--batch", required=True, help="comma-separated batch IDs (e.g. au-01,au-02)")
+    exp.add_argument("--to", type=Path, help="target directory or worktree")
+    exp.add_argument("--worktree", action="store_true", help="create a git worktree at --to")
+    exp.add_argument("--branch", help="branch name for --worktree (created from --base if missing)")
+    exp.add_argument("--base", default="HEAD", help="base ref for a new --branch")
+    exp.add_argument("--json", action="store_true")
     return command
 
 
@@ -265,6 +281,24 @@ def execute(args: argparse.Namespace):
         return ui.show_note(workspace, args.species)
     if args.command == "batch" and args.batch_command == "create":
         return store.create_batch(workspace, args.id, args.species)
+    if args.command == "batch" and args.batch_command == "worktree":
+        return store.set_batch_worktree(
+            workspace,
+            args.id,
+            args.path.resolve() if args.path else None,
+            branch=args.branch,
+            base=args.base,
+            clear=args.clear,
+        )
+    if args.command == "export":
+        return imports.export_batches(
+            workspace,
+            args.batch.split(","),
+            args.to.resolve() if args.to else None,
+            worktree=args.worktree,
+            branch=args.branch,
+            base=args.base,
+        )
     with store.connect(workspace, readonly=True) as db:
         if args.command == "review":
             return review.show(db, workspace, args.species)

@@ -36,6 +36,22 @@ def run(argv: list[str], root: Path, **kwargs) -> str:
     return result.stdout.strip()
 
 
+def create_worktree(
+    root: Path, dest: Path, *, branch: str | None = None, base: str = "HEAD"
+) -> str:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not branch:
+        return run(["git", "worktree", "add", "--detach", str(dest), base], root)
+    exists = subprocess.run(
+        ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
+        cwd=root,
+        check=False,
+    )
+    if exists.returncode == 0:
+        return run(["git", "worktree", "add", str(dest), branch], root)
+    return run(["git", "worktree", "add", "-b", branch, str(dest), base], root)
+
+
 def validate_checkout(root: Path, workspace: Path) -> None:
     if root == workspace or root in workspace.parents or workspace in root.parents:
         raise ValueError("the companion and Fugleramme checkout must be disjoint")
