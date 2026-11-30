@@ -25,6 +25,7 @@ from PIL import Image
 from . import boxing, cutout, fetch, imports, review, sources, store, upstream
 
 PAGE = Path(__file__).with_name("ui.html")
+ICON = Path(__file__).with_name("icon.png")
 # Gates in order; each phase says which gate the bird is waiting at.
 GATES = ("source", "scan", "cut", "upstream", "box", "final", "pr")
 WAITING = {
@@ -350,6 +351,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/":
                 page = PAGE.read_text().replace("__TOKEN__", self.token)
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
+            if url.path == "/icon.png":
+                return self.send(200, ICON.read_bytes(), "image/png", cache=True)
             if url.path == "/api/overview":
                 return self.reply(overview(self.workspace))
             if url.path.startswith("/api/bird/"):
