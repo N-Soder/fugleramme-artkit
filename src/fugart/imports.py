@@ -45,6 +45,13 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
         return {}
     expected = {}
     hashes = {}
+
+    def entries_of(path: str) -> dict:
+        # Read from HEAD once, the first time a journal names the file.
+        if path not in expected:
+            expected[path] = head_json(root, path)
+        return expected[path]
+
     for row in db.execute(
         "SELECT kind, record_json FROM operations WHERE state='complete' ORDER BY id"
     ):
@@ -58,7 +65,7 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
             # A withdrawal takes the bird's plate out and puts its entries back as they were.
             hashes.pop(made["plate"], None)
             for restored in made["restores"]:
-                entries = expected.setdefault(restored["path"], head_json(root, restored["path"]))
+                entries = entries_of(restored["path"])
                 if restored["entry"] is None:
                     entries.pop(restored["key"], None)
                 else:
@@ -66,12 +73,9 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
             continue
         else:
             continue
-        expected.setdefault(path, head_json(root, path))[key] = entry
+        entries_of(path)[key] = entry
         if row["kind"] == "replace":
-            path = made["geometry"]
-            expected.setdefault(path, head_json(root, path))[made["geometry_key"]] = made[
-                "geometry_entry"
-            ]
+            entries_of(made["geometry"])[made["geometry_key"]] = made["geometry_entry"]
     try:
         for path, digest in hashes.items():
             if sources.sha256(root / path) != digest:

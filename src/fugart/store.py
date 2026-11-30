@@ -363,18 +363,17 @@ def find_species(db: sqlite3.Connection, identifier: str) -> dict:
     return matches[0]
 
 
-def effective_species(db: sqlite3.Connection, bird: dict) -> dict:
+def effective_species(db: sqlite3.Connection, rows, reading=None) -> list[dict]:
+    """Birds as they stand now; `reading` is the request's review.Reading, if it has one."""
     from . import review
 
-    return review.effective(db, bird)
+    reading = reading or review.Reading(db)
+    return [review.effective(db, decode_species(row), reading) for row in rows]
 
 
-def status(db: sqlite3.Connection) -> dict:
+def status(db: sqlite3.Connection, reading=None) -> dict:
     settings = config(db)
-    birds = [
-        effective_species(db, decode_species(row))
-        for row in db.execute("SELECT * FROM species WHERE active=1")
-    ]
+    birds = effective_species(db, db.execute("SELECT * FROM species WHERE active=1"), reading)
     covered = sum(bool(bird["artwork"]) for bird in birds)
     phases = {}
     for bird in birds:
@@ -397,10 +396,7 @@ def status(db: sqlite3.Connection) -> dict:
 
 
 def list_species(db: sqlite3.Connection, *, state=None, all_species=False, limit=20) -> list[dict]:
-    birds = [
-        effective_species(db, decode_species(row))
-        for row in db.execute("SELECT * FROM species ORDER BY records DESC, key")
-    ]
+    birds = effective_species(db, db.execute("SELECT * FROM species ORDER BY records DESC, key"))
     birds = [b for b in birds if all_species or (b["active"] and b["state"])]
     if state:
         birds = [b for b in birds if b["state"] == state]
@@ -423,8 +419,10 @@ def next_species(db: sqlite3.Connection, batch: str | None) -> dict | None:
     return decode_species(row) if row else None
 
 
-def show_species(db: sqlite3.Connection, identifier: str) -> dict:
-    bird = effective_species(db, find_species(db, identifier))
+def show_species(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
+    from . import review
+
+    bird = review.effective(db, find_species(db, identifier), reading or review.Reading(db))
     row = db.execute(
         "SELECT batch_id FROM batch_members WHERE species_key=?", (bird["key"],)
     ).fetchone()
@@ -441,7 +439,7 @@ def show_species(db: sqlite3.Connection, identifier: str) -> dict:
     return bird
 
 
-def show_batch(db: sqlite3.Connection, identifier: str) -> dict:
+def show_batch(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
     row = db.execute("SELECT * FROM batches WHERE id=?", (identifier,)).fetchone()
     if row is None:
         raise ValueError(f"unknown batch: {identifier}")
@@ -450,9 +448,7 @@ def show_batch(db: sqlite3.Connection, identifier: str) -> dict:
         ON s.key=m.species_key WHERE m.batch_id=? ORDER BY s.key""",
         (identifier,),
     )
-    return dict(row) | {
-        "members": [effective_species(db, decode_species(bird)) for bird in members]
-    }
+    return dict(row) | {"members": effective_species(db, members, reading)}
 
 
 def create_batch(workspace: Path, identifier: str, names: list[str]) -> dict:
