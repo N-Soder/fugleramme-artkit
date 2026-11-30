@@ -38,6 +38,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 20. A stroke clipped by the page edge is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
 | 21. Browning toward the gutter is page | `qa.py` page estimate follows a smooth gradient; *box*, *lost*, *erased* |
 | 22. Retoned sky is declared, and never over drawing | `qa.py` *sky*, `erased.jpg` and `disclosure.md`; operator's look at each outlined area |
+| 23. A pale bird is judged on the panel preview | Agent's look at `panel.png` before showing; review page |
 
 Also not optional:
 - Seeds are in **working-crop** px: `plate.py` shrinks a crop to 2400 px on its long side, so
@@ -233,6 +234,20 @@ white paper, where there is an outline to follow.
     near sky first, and look at each green outline on the scan at full size (rule 6). A
     declaration that hides a doubt is worse than a failing check.
 
+23. **A pale bird is judged on the panel preview.** The frame shows a plate dithered to a
+    few colours, and a line that is faint but readable on the web can vanish there. On the
+    Australian Pelican (perth-02) the front of the breast, very pale in Gould's plate, read
+    on `web.png` and was all but gone on `panel.png`, so the bird looked open between the
+    pouch and the wing. Every `qa.py` check passed: none of them dithers. For any white or
+    pale bird, or pale edge on open page, look at `preview/panel.png` from `review build`
+    beside `preview/web.png`, at full size, round the whole outline, before showing the cut.
+    If an edge is lost, show the person both and let them choose: leave it as the plate has
+    it, or deepen the pale marks with one conventional tone curve over the whole plate. No
+    masks, and nothing drawn in. The curve takes pale marks past the scan (up to 2x the
+    contrast on the pelican) and `qa.py` *colour* does not measure that, so say so in the PR
+    (rule 8). Keep its script in the candidate folder, run `qa.py` on the new `final.png`,
+    and look at the panel again.
+
 ## How to recut with vignette.py
 
 A candidate is a folder holding `crop.png` (from `plate.py crop`), `spec.json` (the approved
@@ -280,4 +295,6 @@ Read `debug-mask.png` after every run: white is kept drawing, grey the margin, r
 that was not connected to a seed and got dropped.
 
 Keep each candidate's `params.json` with its cut: `fugart replace` files the recipe with the
-revision, so the next plate can start from one that worked.
+revision, so the next plate can start from one that worked. That includes every `.py` and
+`.md` file at the top of the candidate folder, so a step done outside `recut.sh` belongs
+there as a script, and what you tried in `NOTES.md`.
