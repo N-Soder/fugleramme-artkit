@@ -228,6 +228,90 @@ def erased_sheet(folder, crop, cut, boxes, pad=60, tile=360):
     sheet.save(folder / "erased.jpg", quality=88)
 
 
+def edge_crops_sheet(folder, crop, cut, params, tails, pad=48):
+    """1:1 pixel-resolution scan | cut montage around every tailoff corridor and drop polygon."""
+    h, w = crop.shape[:2]
+    scan = Image.fromarray(crop.astype(np.uint8), "RGB")
+    cut_image = Image.fromarray(cut, "RGBA")
+    regions = [
+        (f"tailoff #{i} ({entry.get('what', 'Stroke end')})", corners)
+        for i, (entry, (corners, _)) in enumerate(
+            zip(params.get("tailoff", []), tails, strict=True)
+        )
+    ]
+    regions += [(f"drop #{i}", poly) for i, poly in enumerate(params.get("drop", []))]
+    rows = []
+    for label, poly in regions:
+        if not poly:
+            continue
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        x0, y0 = max(0, int(min(xs)) - pad), max(0, int(min(ys)) - pad)
+        x1, y1 = min(w, int(max(xs)) + pad), min(h, int(max(ys)) + pad)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        area = (x0, y0, x1, y1)
+        scan_tile = scan.crop(area)
+        piece = cut_image.crop(area)
+        cut_tile = Image.new("RGB", piece.size, (70, 110, 160))
+        cut_tile.paste(piece, (0, 0), piece)
+        row = Image.new("RGB", (max(2 * scan_tile.width + 10, 360), scan_tile.height + 22), "white")
+        row.paste(scan_tile, (0, 22))
+        row.paste(cut_tile, (scan_tile.width + 10, 22))
+        ImageDraw.Draw(row).text((4, 4), f"{label}  scan | cut  {area}", fill=(20, 20, 20))
+        rows.append(row)
+    if not rows:
+        rows.append(Image.new("RGB", (360, 40), "white"))
+        ImageDraw.Draw(rows[0]).text((4, 12), "no tailoff or drop regions", fill=(0, 120, 0))
+    sheet = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows)), "white")
+    y = 0
+    for row in rows:
+        sheet.paste(row, (0, y))
+        y += row.height
+    sheet.save(folder / "edge-crops.png")
+
+
+def spec_conflicts(params, tails, ink_raw, size):
+    """Preflight geometric conflict checks for protect, tailoff, and drop in params.json."""
+    w, h = size
+    t_masks = [region([c], size) for c, _ in tails]
+    protect_tailoff = []
+    for pi, poly in enumerate(params.get("protect", [])):
+        p_mask = region([poly], size)
+        for ti, t_mask in enumerate(t_masks):
+            overlap = int((p_mask & t_mask).sum())
+            if overlap > 0:
+                protect_tailoff.append({"protect": pi, "tailoff": ti, "px": overlap})
+    tailoff_overlap = []
+    for i in range(len(t_masks)):
+        for j in range(i + 1, len(t_masks)):
+            overlap = int((t_masks[i] & t_masks[j]).sum())
+            if overlap > 0:
+                tailoff_overlap.append({"tailoff_a": i, "tailoff_b": j, "px": overlap})
+    tail_union = np.zeros((h, w), bool)
+    for t_mask in t_masks:
+        tail_union |= t_mask
+    inner = np.zeros((h, w), bool)
+    if w > 4 and h > 4:
+        inner[2:-2, 2:-2] = True
+    drop_on_ink = []
+    for di, poly in enumerate(params.get("drop", [])):
+        d_mask = region([poly], size)
+        d_grow = np.asarray(as_mask(d_mask).filter(ImageFilter.MaxFilter(3))) > 0
+        d_shrink = np.asarray(as_mask(d_mask).filter(ImageFilter.MinFilter(3))) > 0
+        edge = d_grow & ~d_shrink & inner
+        hits = int((edge & ink_raw & ~tail_union).sum())
+        if hits >= 5:
+            drop_on_ink.append({"drop": di, "px": hits})
+    warn = bool(protect_tailoff or tailoff_overlap or drop_on_ink)
+    return {
+        "ok": True,
+        "warn": warn,
+        "protect_tailoff": protect_tailoff,
+        "tailoff_overlap": tailoff_overlap,
+        "drop_on_ink": drop_on_ink,
+    }
+
+
 def saturation(rgb):
     return (rgb.max(axis=1) - rgb.min(axis=1)) / np.maximum(rgb.max(axis=1), 1)
 
@@ -246,7 +330,8 @@ def main(folder):
 
     D = np.abs(page_estimate(crop) - crop).max(axis=2)
     noise = float(np.percentile(D[~kept & ~dropped], 90)) if (~kept & ~dropped).any() else 8.0
-    strong = dense(D > noise + 30) & ~dropped
+    ink_raw = dense(D > noise + 30)
+    strong = ink_raw & ~dropped
     pale = dense(D > noise + 10, sigma=3, share=0.6) & ~strong & ~dropped
 
     results = {}
@@ -334,6 +419,8 @@ def main(folder):
         "foxing": [{"px": s, "bbox": b} for s, b in foxing[:12]],
     }
     erased_sheet(folder, crop, cut, [b for _, b in (found + foxing)[:12]])
+    edge_crops_sheet(folder, crop, cut, params, tails)
+    results["spec"] = spec_conflicts(params, tails, ink_raw, (w, h))
 
     final_path = folder / "final.png"
     if final_path.exists():
@@ -424,6 +511,13 @@ def main(folder):
             detail = {"blobs": len(r["blobs"]), "foxing": len(r["foxing"])}
         if name == "lost":
             detail = {k: len(r[k]) for k in ("strong", "pale", "specks")}
+        if name == "spec":
+            detail = {
+                "warn": r["warn"],
+                "protect_tailoff": len(r["protect_tailoff"]),
+                "tailoff_overlap": len(r["tailoff_overlap"]),
+                "drop_on_ink": len(r["drop_on_ink"]),
+            }
         print(f"  {'ok  ' if r['ok'] else 'FAIL'} {name:12} {json.dumps(detail)}")
     print(
         f"{'PASS' if ok else 'FAIL'} {folder}  (see lost.jpg, erased.jpg, qa.json, disclosure.md)"

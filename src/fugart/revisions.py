@@ -25,6 +25,8 @@ RECIPE = (
     "qa.py",
     "lost.jpg",
     "erased.jpg",
+    "edge-crops.png",
+    "debug-spec.png",
     "disclosure.md",
 )
 
@@ -225,6 +227,11 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             ).fetchone()[0]
         )
         old = workspace / f"work/cuts/{bird['key']}/r{before['cut_revision']:03d}"
+        stats_path = candidate / "cut-stats.json"
+        if stats_path.is_file() and json.loads(stats_path.read_text()).get("cached_bg"):
+            raise ValueError(
+                "candidate used cached background; run tools/recut.sh <upstream> <candidate> --full before replace"
+            )
         digests = {
             name: sources.sha256(candidate / name) for name in ("crop.png", "cut.png", "final.png")
         }

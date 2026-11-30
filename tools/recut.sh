@@ -10,7 +10,11 @@ py="$here/../.fugart/upstream-env/bin/python"
 upstream=$(cd "$1" && pwd)
 d=$(cd "$2" && pwd)
 cp "$here/vignette.py" "$here/tone.py" "$here/qa.py" "$d/"
-"$py" -B "$d/vignette.py" "$d"
+vignette_flag=""
+if [ "${3:-}" = "--full" ]; then
+    vignette_flag="--no-cache"
+fi
+"$py" -B "$d/vignette.py" "$d" $vignette_flag
 "$py" -B "$upstream/tools/platereview/finish.py" "$d/cut.png" "$d/final-finish.png"
 "$py" -B "$d/tone.py" "$d"
 "$py" -B "$d/qa.py" "$d"

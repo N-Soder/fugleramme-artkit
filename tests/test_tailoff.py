@@ -146,3 +146,37 @@ def test_qa_declares_the_tailoff(art_python, tmp_path):
     (folder / "params.json").write_text(json.dumps(PARAMS))
     assert art_python("qa.py", folder).returncode == 1
     assert "thinned out" not in (folder / "disclosure.md").read_text()
+
+
+def test_debug_spec_edge_crops_cache_and_spec_conflicts(art_python, tmp_path):
+    folder = tmp_path / "artifacts"
+    params = {
+        **PARAMS,
+        "protect": [[[470, 175], [530, 175], [530, 225], [470, 225]]],
+        "drop": [[[280, 170], [340, 170], [340, 230], [280, 230]]],
+        "tailoff": [
+            TAIL,
+            {"what": "Overlap end", "start": [490, 205], "end": [565, 205], "width": 30},
+        ],
+    }
+    cut(art_python, folder, params)
+    assert (folder / "debug-spec.png").is_file()
+    stats = json.loads((folder / "cut-stats.json").read_text())
+    assert stats["cached_bg"] is False
+    assert "plate_transform" in stats and stats["plate_transform"]["pad"] == 40
+
+    # Second pass with changed tailoff reuses cached background field.
+    params_v2 = {**params, "tailoff": [TAIL]}
+    (folder / "params.json").write_text(json.dumps(params_v2))
+    assert art_python("vignette.py", folder).returncode == 0
+    assert json.loads((folder / "cut-stats.json").read_text())["cached_bg"] is True
+
+    # Restore conflicting params for qa.py conflict checks and 1:1 edge-crops.png.
+    (folder / "params.json").write_text(json.dumps(params))
+    art_python("qa.py", folder)
+    assert (folder / "edge-crops.png").is_file()
+    qa = json.loads((folder / "qa.json").read_text())
+    assert qa["spec"]["warn"] is True
+    assert qa["spec"]["protect_tailoff"]
+    assert qa["spec"]["tailoff_overlap"]
+    assert qa["spec"]["drop_on_ink"]
