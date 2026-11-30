@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>fugart</title>
+<link rel="icon" type="image/png" href="/icon.png">
 <style>
 :root {
   --paper: #f0ece5;
@@ -42,7 +43,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .app { display: grid; grid-template-columns: 280px 1fr; grid-template-rows: 52px 1fr; height: 100vh; }
 header { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; padding: 0 20px;
   border-bottom: 1px solid var(--rule); background: var(--sheet); }
-.mark { font: 600 19px var(--serif); letter-spacing: .01em; }
+.mark { display: flex; align-items: center; gap: 10px; font: 600 19px var(--serif); letter-spacing: .01em; }
+.mark img { display: block; }
 .mark small { font: 13px var(--sans); color: var(--ink-3); margin-left: 8px; }
 .coverage { color: var(--ink-2); font-size: 13px; }
 .coverage b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -197,7 +199,7 @@ pre.body { white-space: pre-wrap; font: 13px/1.55 var(--mono); background: var(-
 <body>
 <div class="app">
   <header>
-    <div class="mark">fugart<small>missing artwork for fugleramme</small></div>
+    <div class="mark"><img src="/icon.png" alt="" width="32" height="32"><span>fugart<small>missing artwork for fugleramme</small></span></div>
     <div class="coverage" id="coverage"></div>
     <div class="spacer"></div>
     <a class="inbox zero" id="inbox" href="#feedback">No open notes</a>

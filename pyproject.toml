@@ -13,7 +13,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 requires-python = ">=3.12"
-license = "MIT"
+license = "MIT AND CC-BY-SA-4.0"
 license-files = ["LICENSE"]
 dependencies = [
     "pillow>=12.3",
