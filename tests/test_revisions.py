@@ -58,7 +58,60 @@ def test_replace_preserves_history_and_invalidates_old_review(candidate):
         assert not review.show(db, workspace, "Welcome Swallow")["approved"]
     fresh = review.build(workspace, "Welcome Swallow")
     assert fresh["record"]["inputs"]["cut_revision"] == 2
+    again = replace(candidate)
+    assert again["operation"] == result["operation"]
+    assert "r002 already holds" in again["unchanged"] and "unchanged" not in result
+
+
+@pytest.mark.parametrize("change", ["report", "recipe", "added", "removed"])
+def test_replace_files_the_same_images_again_when_the_report_or_recipe_changed(candidate, change):
+    workspace, root, folder = candidate
+    (folder / "qa.json").write_text('{"ok": false}')
+    (folder / "params.json").write_text("{}")
+    first = replace(candidate)
+    built = review.build(workspace, "Welcome Swallow")
+    review.approve(workspace, "Welcome Swallow", built["id"], "Reviewer", "First cut clean")
+    plate, geometry = (root / PLATE).read_bytes(), (root / GEOMETRY).read_bytes()
+    if change == "report":
+        (folder / "qa.json").write_text('{"ok": true}')
+    elif change == "recipe":
+        (folder / "params.json").write_text('{"sky": []}')
+    elif change == "added":
+        (folder / "pale-curve.py").write_text("# last step")
+    else:
+        (folder / "params.json").unlink()
+    result = replace(candidate)
+    assert "unchanged" not in result
+    assert (result["cut_revision"], result["phase"]) == (3, "boxed")
+    assert result["operation"] != first["operation"]
+    # the artwork in the checkout does not move, but the evidence needs a fresh sign-off
+    assert ((root / PLATE).read_bytes(), (root / GEOMETRY).read_bytes()) == (plate, geometry)
+    cuts = workspace / "work/cuts/hirundo-neoxena"
+    assert revisions.recipe(cuts / "r003") == revisions.recipe(folder)
+    assert (cuts / "r002/qa.json").read_text() == '{"ok": false}'
+    with store.connect(workspace) as db:
+        imports.accounted_changes(db, root)
+        assert cutout.show(db, workspace, "Welcome Swallow")["current"]["intact"]
+        assert not review.show(db, workspace, "Welcome Swallow")["approved"]
+    assert review.build(workspace, "Welcome Swallow")["record"]["inputs"]["cut_revision"] == 3
     assert replace(candidate)["operation"] == result["operation"]
+
+
+def test_replace_files_every_script_and_note_with_the_cut(candidate):
+    workspace, _root, folder = candidate
+    kept = ("pale-curve.py", "vignette.py", "NOTES.md", "disclosure.md", "params.json")
+    for name in kept:
+        (folder / name).write_text(name)
+    (folder / "review-01.jpg").write_bytes(b"close-up")
+    (folder / "__pycache__").mkdir()
+    replace(candidate)
+    filed = workspace / "work/cuts/hirundo-neoxena/r002"
+    for name in kept:
+        assert (filed / name).read_text() == name
+    assert not (filed / "review-01.jpg").exists() and not (filed / "__pycache__").exists()
+    with store.connect(workspace) as db:
+        current = cutout.show(db, workspace, "Welcome Swallow")["current"]
+    assert set(kept) <= {item["path"].rsplit("/", 1)[1] for item in current["artifacts"]}
 
 
 @pytest.mark.parametrize("damage", ["crop", "unrelated", "source"])
@@ -128,6 +181,9 @@ def test_box_projection_uses_original_crop_coordinates(tmp_path):
     old = Image.new("RGBA", (100, 100))
     ImageDraw.Draw(old).rectangle((10, 10, 89, 89), fill=(0, 0, 0, 255))
     new = Image.new("RGBA", (100, 100))
+    old.save(tmp_path / "old.png")
+    same = [0.18, 0.015, 0.815, 0.9]
+    assert revisions.project_box(tmp_path / "old.png", tmp_path / "old.png", same) == same
     ImageDraw.Draw(new).rectangle((20, 20, 79, 79), fill=(0, 0, 0, 255))
     old.save(tmp_path / "old.png")
     new.save(tmp_path / "new.png")

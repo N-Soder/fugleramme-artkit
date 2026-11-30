@@ -11,22 +11,27 @@ from PIL import Image
 
 from . import cutout, fetch, imports, review, sources, store, upstream
 
-# How a candidate was made, kept beside it: scripts, their parameters and their reports.
+# How a candidate was made, kept beside it: its parameters and reports. Any script or
+# Markdown notes at the top of the folder count too, whatever they are called.
 RECIPE = (
-    "repair.py",
     "repair-notes.json",
     "qa.json",
     "params.json",
-    "vignette.py",
-    "tone.py",
     "tone.json",
     "cut-stats.json",
     "final-finish.png",
-    "qa.py",
     "lost.jpg",
     "erased.jpg",
-    "disclosure.md",
 )
+RECIPE_SUFFIXES = (".py", ".md")
+
+
+def recipe(folder: Path) -> dict[str, str]:
+    return {
+        path.name: sources.sha256(path)
+        for path in sorted(folder.iterdir())
+        if path.is_file() and (path.name in RECIPE or path.suffix.lower() in RECIPE_SUFFIXES)
+    }
 
 
 def atomic_write(path: Path, data: bytes):
@@ -99,6 +104,8 @@ def project_box(old_cut: Path, new_cut: Path, box: list, frames=None) -> list:
         ox, oy, right, bottom = old.convert("RGBA").getchannel("A").getbbox()
         nx, ny, nr, nb = new.convert("RGBA").getchannel("A").getbbox()
         sizes = old.size, new.size
+    if not frames and (ox, oy, right, bottom) == (nx, ny, nr, nb):
+        return list(box)  # same outline, so not even rounding may move the box
     corners = [
         ox + box[0] * (right - ox),
         oy + box[1] * (bottom - oy),
@@ -228,6 +235,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         digests = {
             name: sources.sha256(candidate / name) for name in ("crop.png", "cut.png", "final.png")
         }
+        made_by = recipe(candidate)
         recrop = None
         if not same_pixels(candidate / "crop.png", old / "crop.png"):
             recrop = recrop_plan(candidate, old, fetch.scan_path(workspace, scan["path"]))
@@ -235,8 +243,14 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             if crop.size != cut.size or cut.mode != "RGBA" or not cut.getchannel("A").getbbox():
                 raise ValueError("replacement cut must be RGBA in original crop coordinates")
         last = imports.show(db, bird["key"])
-        if last["kind"] == "replace" and last["record"]["candidate_sha256"] == digests:
+        if (
+            last["kind"] == "replace"
+            and last["record"]["candidate_sha256"] == digests
+            and recipe(old) == made_by
+        ):
             return {
+                "unchanged": f"r{before['cut_revision']:03d} already holds these exact files; "
+                "nothing filed, and these notes were not recorded",
                 "species": bird["key"],
                 "phase": bird["state"],
                 "operation": last["id"],
@@ -268,10 +282,10 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             )
             recrop["disclosures"] = [note] if note else []
         # Preserve inputs and edit disclosures alongside the new immutable production files.
-        for name in ("crop.png", "cut.png", "final.png", *RECIPE):
-            if (candidate / name).is_file():
-                shutil.copyfile(candidate / name, folder / name)
-        if any(sources.sha256(folder / name) != digest for name, digest in digests.items()):
+        copied = digests | made_by
+        for name in copied:
+            shutil.copyfile(candidate / name, folder / name)
+        if any(sources.sha256(folder / name) != digest for name, digest in copied.items()):
             raise ValueError("candidate changed while copying replacement inputs")
         command = prepare(root, workspace, folder)
         staged = folder / "shipped.webp"
