@@ -17,6 +17,11 @@ browning toward a gutter (page_estimate):
   retone (maintainer, PR #348). A faded spot with no path to ink is foxing, reported apart
   without failing. erased.jpg sets each spot's scan beside its cut and beside
   the final at the shipped size.
+- sky: only when params.json declares `sky`, polygons over painted sky the cut retones to
+  the page. Erased skips those pixels; no other check does. It fails, and erased then skips
+  nothing, if a polygon is malformed, covers drawing (`sky_drawing`), overlaps `protect`, or
+  lies wholly inside the kept outline. What erased skipped is counted here and drawn in
+  erased.jpg.
 - colour: mean saturation of the final against the scan (rule 5).
 - pockets: transparent holes inside the outline of final.png. An enclosed pocket is page-toned,
   never cut open (maintainer, PR #322; upstream plate.py keeps enclosed paper too).
@@ -47,6 +52,9 @@ LIMITS = {
     "erased_keep": 0.5,  # the cut must keep at least this share of the drawing's contrast
     "erased_px": 100,  # an erased blob this big fails: a chin, a blossom, a twig end
     "erased_ink": 20,  # drawing an erased spot must touch to count; on its own it is foxing
+    "sky_line": 6,  # a mark this many levels off a declared sky's own local tone is drawn
+    "sky_drawn_px": 40,  # drawing inside all declared sky; over this fails (less is paper specks)
+    "sky_open_px": 100,  # each declared sky must hold this much that the cut left transparent
     "saturation_ratio": 1.08,
     "fringe_dark_px": 0,
     "pocket_px": 0,
@@ -120,7 +128,7 @@ def reached(small, ref, seed_tol=14, step=3):
     return (np.asarray(edge) == 128)[1:-1, 1:-1]
 
 
-def page_estimate(px, page=None):
+def page_estimate(px, page=None, skip=None):
     """The local page tone, from pixels that look like page only (normalized convolution).
 
     A plain blur or max filter is dragged dark beside a large dark bird and then reports the
@@ -132,14 +140,23 @@ def page_estimate(px, page=None):
     samples page reached from the crop's edge through smooth change (`reached`): the
     estimate follows the browning, with the same tolerances.
 
-    `page` fixes where to sample instead, such as where the scan had page.
+    `page` fixes where to sample instead, such as where the scan had page. `skip` (the `drop`
+    regions) is left out of the page tone and of the first pass: a dropped facing page is not
+    this page and drags the estimate beside it. The second pass samples a dropped pixel only
+    if it fits the estimate made without it, so a browned gutter inside a `drop` still counts.
     """
     h, w = px.shape[:2]
     small = np.asarray(Image.fromarray(px.astype(np.uint8), "RGB").reduce(8), np.float32)
     if page is not None:
         page = np.asarray(as_mask(page).reduce(8)) > 230
     luma = small.mean(axis=2)
-    ref = np.median(small[page if page is not None else luma >= np.percentile(luma, 70)], axis=0)
+    clear = np.ones(luma.shape, bool)
+    if skip is not None:
+        clear = np.asarray(as_mask(skip).reduce(8)) < 26
+        if not clear.any():
+            clear[:] = True
+    bright = clear & (luma >= np.percentile(luma[clear], 70))
+    ref = np.median(small[page if page is not None else bright], axis=0)
     est = np.broadcast_to(ref, small.shape)
     smooth = None if page is not None else reached(small, ref)
     for tol, sigma in ((30, 12), (14, 6)):
@@ -148,7 +165,7 @@ def page_estimate(px, page=None):
         else:
             near = np.abs(small - est).max(axis=2) < tol
             if smooth is not None:
-                near |= smooth
+                near = (near | smooth) & clear
                 smooth = None  # first pass only; the second re-samples against the estimate
             near = near.astype(np.float32)
         weight = gblur(near, sigma)
@@ -202,6 +219,52 @@ def blobs(mask, minimum):
     return sorted(found, reverse=True)
 
 
+def polygon_area(points):
+    xs, ys = np.array(points, float).T
+    return abs(float((xs * np.roll(ys, -1) - ys * np.roll(xs, -1)).sum())) / 2
+
+
+def sky_polygons(value, size):
+    """params.json's `sky`, checked: ({number: polygon}, problems)."""
+    if not isinstance(value, list):
+        return {}, ["sky must be a list of polygons"]
+    polygons, problems = {}, []
+    for n, polygon in enumerate(value, 1):
+        points = polygon if isinstance(polygon, list) else []
+        if len(points) < 3 or not all(
+            isinstance(p, list) and len(p) == 2 and all(type(v) in (int, float) for v in p)
+            for p in points
+        ):
+            problems.append(f"polygon {n} must be three or more [x, y] points")
+        elif not all(0 <= v <= m for p in points for v, m in zip(p, size, strict=True)):
+            problems.append(f"polygon {n} has a point outside the {size[0]}x{size[1]} crop")
+        elif not region([points], size).any() or polygon_area(points) < 1:
+            problems.append(f"polygon {n} has no area")
+        else:
+            polygons[n] = points
+    return polygons, problems
+
+
+def sky_drawing(crop, sky):
+    """Marks inside one declared sky: pixels off its own local tone by `sky_line` levels.
+
+    Sky is a smooth wash; a drawn line, a bristle or a faint outline steps away from the tone
+    beside it however pale it is. Only pixels inside the polygon set that tone, so dark
+    drawing just outside is not smeared in and nearby sky is not flagged.
+    """
+    ys, xs = np.nonzero(sky)
+    part = (slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1))
+    inside = sky[part].astype(np.float32)
+
+    def tone(sigma):
+        weight = np.maximum(gblur(inside, sigma), 1e-3)[..., None]
+        return gblur(crop[part] * inside[..., None], sigma) / weight
+
+    drawn = np.zeros(sky.shape, bool)
+    drawn[part] = sky[part] & (np.abs(tone(8) - tone(1)).max(axis=2) > LIMITS["sky_line"])
+    return drawn
+
+
 def longest_run(values):
     best = run = 0
     for v in values:
@@ -213,11 +276,14 @@ def longest_run(values):
 SHIPPED_PX = 1200  # the long side of the image the app shows, and the maintainer reviews
 
 
-def erased_sheet(folder, crop, cut, boxes, pad=60, tile=360):
+def erased_sheet(folder, crop, cut, boxes, sky=(), excused=(), pad=60, tile=360):
     """Each erased spot: the scan and the cut on blue at full size, then the final as shipped.
 
     The third column is final.png shrunk to SHIPPED_PX on the page tone and blown back up, so
     a fade shows as the maintainer sees it (CUTTING.md rule 18).
+
+    Declared sky is outlined in green on the scan and the cut, with a row for each area and
+    one for each spot in it (`excused`) that fails without the declaration.
     """
     scan = Image.fromarray(crop.astype(np.uint8), "RGB")
     cut_image = Image.fromarray(cut, "RGBA")
@@ -233,8 +299,18 @@ def erased_sheet(folder, crop, cut, boxes, pad=60, tile=360):
         shipped = Image.new("RGB", small.size, (0xF0, 0xEC, 0xE5))
         shipped.paste(small, (0, 0), small)
         to_shipped = small.width / (box[2] - box[0])
+    for polygon in sky:
+        loop = [tuple(p) for p in polygon] + [tuple(polygon[0])]
+        ImageDraw.Draw(scan).line(loop, fill=(0, 150, 60), width=1)
+        ImageDraw.Draw(cut_image).line(loop, fill=(0, 150, 60, 255), width=1)
+    listed = [(str(n), box) for n, box in enumerate(boxes, 1)]
+    listed += [(f"in declared sky {n}", box) for n, box in enumerate(excused, 1)]
+    for n, polygon in enumerate(sky, 1):
+        xs, ys = zip(*polygon, strict=True)
+        area = [int(min(xs)), int(min(ys)), int(max(xs)) + 1, int(max(ys)) + 1]
+        listed.append((f"declared sky {n}", area))
     rows = []
-    for n, (x0, y0, x1, y1) in enumerate(boxes, 1):
+    for n, (x0, y0, x1, y1) in listed:
         area = (max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)
         tiles = [scan.crop(area)]
         piece = cut_image.crop(area)
@@ -282,7 +358,8 @@ def main(folder):
     tails = [tailoff_corridor(entry) for entry in params.get("tailoff", [])]
     dropped = region(params.get("drop", []) + [c for c, _ in tails], (w, h))
 
-    D = np.abs(page_estimate(crop) - crop).max(axis=2)
+    skip = region(params.get("drop", []), (w, h))
+    D = np.abs(page_estimate(crop, skip=skip) - crop).max(axis=2)
     noise = float(np.percentile(D[~kept & ~dropped], 90)) if (~kept & ~dropped).any() else 8.0
     strong = dense(D > noise + 30) & ~dropped
     pale = dense(D > noise + 10, sigma=3, share=0.6) & ~strong & ~dropped
@@ -356,22 +433,84 @@ def main(folder):
     )
     rise = noise + LIMITS["erased_rise"]
     faint = dense(D > rise, sigma=3, share=0.3) & ~dropped
-    erased = dense(faint & kept & (kept_contrast < LIMITS["erased_keep"] * D), sigma=2, share=0.5)
+    weak = faint & kept & (kept_contrast < LIMITS["erased_keep"] * D)
+    erased = dense(weak, sigma=2, share=0.5)
     ink = dense(D > noise + LIMITS["erased_ink"])
-    found, foxing = [], []
-    for size, (x0, y0, x1, y1) in blobs(erased, LIMITS["erased_px"]):
-        spot = erased[y0:y1, x0:x1]
-        if D[y0:y1, x0:x1][spot].mean() < rise:
-            continue  # paper grain at the edge of a stroke, not a faded part
-        ring = (slice(max(0, y0 - 6), y1 + 6), slice(max(0, x0 - 6), x1 + 6))
-        joined = bool((ink[ring] & ~erased[ring]).any())
-        (found if joined else foxing).append((size, [x0, y0, x1, y1]))
+
+    def judge(mask):
+        found, foxing = [], []
+        for size, (x0, y0, x1, y1) in blobs(mask, LIMITS["erased_px"]):
+            spot = mask[y0:y1, x0:x1]
+            if D[y0:y1, x0:x1][spot].mean() < rise:
+                continue  # paper grain at the edge of a stroke, not a faded part
+            ring = (slice(max(0, y0 - 6), y1 + 6), slice(max(0, x0 - 6), x1 + 6))
+            joined = bool((ink[ring] & ~erased[ring]).any())
+            (found if joined else foxing).append((size, [x0, y0, x1, y1]))
+        return found, foxing
+
+    found, foxing = judge(erased)
+
+    # Declared sky: what the polygons must not cover is judged first, and only a declaration
+    # with nothing wrong takes any pixel out of the erased check.
+    skies, excused = {}, []
+    if params.get("sky", []) != []:
+        skies, problems = sky_polygons(params["sky"], (w, h))
+        areas = {n: region([polygon], (w, h)) for n, polygon in skies.items()}
+        drawn = np.zeros((h, w), bool)
+        for n, area in areas.items():
+            drawn |= sky_drawing(crop, area) | (area & (ink | pale))
+            open_px = int((area & ~kept & ~dropped).sum())
+            if open_px < LIMITS["sky_open_px"]:
+                problems.append(f"polygon {n} lies inside the kept outline, not over open sky")
+        sky = np.any(list(areas.values()), axis=0) if areas else np.zeros((h, w), bool)
+        drawn_px = int(drawn.sum())
+        if drawn_px > LIMITS["sky_drawn_px"]:
+            problems.append(f"covers {drawn_px} px of drawing")
+        protect_px = int((sky & region(params.get("protect", []), (w, h))).sum())
+        if protect_px:
+            problems.append(f"overlaps protect by {protect_px} px")
+        # What is left beside the sky has to be dense on its own, as any erased spot does: the
+        # sliver between a polygon and a drawn edge is judged as it would be beside clean page.
+        whole, rest = found, dense(weak & ~sky, sigma=2, share=0.5) & ~sky
+        if not problems:
+            found, foxing = judge(rest)
+            # A faded part crossing the sky's edge must not slip through in pieces each too
+            # small, or cut off from the ink it was joined to: what is left is judged whole.
+            for _, (x0, y0, x1, y1) in whole:
+                left = int(rest[y0:y1, x0:x1].sum())
+                met = any(a < x1 and b < y1 and c > x0 and d > y0 for _, (a, b, c, d) in found)
+                if left >= LIMITS["erased_px"] and not met:
+                    found.append((left, [x0, y0, x1, y1]))
+            found.sort(reverse=True)
+        failing = np.zeros((h, w), bool)
+        for _, (x0, y0, x1, y1) in whole:
+            failing[y0:y1, x0:x1] |= (erased & sky)[y0:y1, x0:x1]
+            size = int((erased & sky)[y0:y1, x0:x1].sum())
+            if size:
+                excused.append((size, [x0, y0, x1, y1]))
+        results["sky"] = {
+            "ok": not problems,
+            "problems": problems,
+            "polygons": len(params["sky"]) if isinstance(params["sky"], list) else 0,
+            "px": int(sky.sum()),
+            "drawn_px": drawn_px,
+            "erased_px": int((erased & sky).sum()),
+            "would_fail_px": int(failing.sum()),
+            "would_fail": [{"px": s, "bbox": b} for s, b in excused[:12]],
+        }
     results["erased"] = {
         "ok": not found,
         "blobs": [{"px": s, "bbox": b} for s, b in found[:12]],
         "foxing": [{"px": s, "bbox": b} for s, b in foxing[:12]],
     }
-    erased_sheet(folder, crop, cut, [b for _, b in (found + foxing)[:12]])
+    erased_sheet(
+        folder,
+        crop,
+        cut,
+        [b for _, b in (found + foxing)[:12]],
+        sky=list(skies.values()),
+        excused=[b for _, b in excused[:12]],
+    )
 
     final_path = folder / "final.png"
     if final_path.exists():
@@ -435,6 +574,11 @@ def main(folder):
             f"Removed {len(params['drop'])} non-drawing region(s): caption, signatures,"
             " plate marks or specks."
         )
+    if skies:
+        notes.append(
+            f"Painted sky retoned to the page tone in {len(skies)} declared"
+            f" area{'s' if len(skies) > 1 else ''}."
+        )
     for entry, (_, length) in zip(params.get("tailoff", []), tails, strict=True):
         notes.append(
             f"{entry.get('what', 'Stroke end')} clipped by the scan's trimmed page edge thinned"
@@ -456,7 +600,7 @@ def main(folder):
     report = {"ok": ok, "limits": LIMITS, **results, "tailoff": declared}
     (folder / "qa.json").write_text(json.dumps(report, indent=2))
     for name, r in results.items():
-        hidden = ("ok", "strong", "pale", "specks", "bbox", "blobs", "foxing")
+        hidden = ("ok", "strong", "pale", "specks", "bbox", "blobs", "foxing", "would_fail")
         detail = {k: v for k, v in r.items() if k not in hidden}
         if name == "erased":
             detail = {"blobs": len(r["blobs"]), "foxing": len(r["foxing"])}

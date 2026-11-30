@@ -37,6 +37,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 19. Circles say where, not everything | Agent's whole-plate pass after each review |
 | 20. A stroke clipped by the page edge is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
 | 21. Browning toward the gutter is page | `qa.py` page estimate follows a smooth gradient; *box*, *lost*, *erased* |
+| 22. Retoned sky is declared, and never over drawing | `qa.py` *sky*, `erased.jpg` and `disclosure.md`; operator's look at each outlined area |
 
 Also not optional:
 - Seeds are in **working-crop** px: `plate.py` shrinks a crop to 2400 px on its long side, so
@@ -108,7 +109,7 @@ white paper, where there is an outline to follow.
 7. **Choose plates that cut well.** A bird on white paper with its plants is a clean cut. A
    full painted scene is a whole-plate job: fine, but budget for it and expect a wide plate.
 
-8. **Say what was retouched.** The PR names any retoned sky, any colour correction and any
+8. **Say what was retouched.** The PR names any retoned sky (rule 22), any colour correction and any
    occlusion. An undisclosed edit reads as a defect.
 
 9. **Page-tone every pocket; never cut one open.** Paper enclosed by drawing (between
@@ -148,7 +149,7 @@ white paper, where there is an outline to follow.
     land under *foxing*, and fine bristles at the bill can be too thin to flag at all, so
     the full-size look in rule 6 still stands. Fix each loss with `protect` (rule 16) or a
     larger `reach` (rule 14), then recut. Foxing that should go gets a `drop` polygon,
-    which the PR discloses. Never raise the limits to pass.
+    which the PR discloses. Painted sky that the cut retones on purpose is declared (rule 22). Never raise the limits to pass.
 
 14. **Weak tone touching ink is drawing; weak tone on its own is foxing.** Feather edges,
     bristles by the bill and the tails of brush strokes are faint but joined to real ink, so
@@ -202,6 +203,35 @@ white paper, where there is an outline to follow.
     A wash round the drawing that differs from the page beyond it still counts as drawing:
     the Honeyeater's pale green-white background wash, whitened by the cut, still fails
     *erased*. Decide that by looking, never by raising a limit.
+    A `drop` region sets neither the page tone nor the estimate's first pass: a dropped
+    facing page is another page, and it drags the estimate beside it. The second pass takes
+    a dropped pixel only where it fits the estimate made without it.
+
+22. **Retoned sky is declared, and never over drawing.** On a painted-scene plate the cut
+    retones the sky on purpose, and pale sky between a deeper band and drawn hills can read
+    to *erased* as faded drawing joined to ink. After looking at that spot on the scan,
+    outline it in `sky`. Only *erased* skips those pixels; every other check still reads
+    them. `qa.py` reports them under `sky` in `qa.json` (areas, px, and the px that would
+    have failed), outlines each area in green in `erased.jpg` with a row for every spot it
+    excuses, and writes a line in `disclosure.md`, which goes in the PR. The *sky* check
+    fails, and nothing is excused, when a polygon
+    - covers drawing: ink or pale wash as the other checks measure it, or any mark more than
+      6 levels off the sky's own tone round it, over 40 px in all. The 40 px are for paper
+      specks; draw round a larger one;
+    - overlaps `protect`;
+    - has under 100 px outside the kept outline: declared sky runs out to the open, so an
+      area inside a body or an enclosed pocket cannot be declared;
+    - is malformed or leaves the crop.
+
+    What is left outside the polygons is judged whole, so a fade cut into small pieces, or
+    cut off from its ink, still fails. Draw the polygon by hand along the sky, 2 or 3 px
+    clear of every drawn edge: further off and the strip of sky left between still fails.
+    The check cannot tell everything. Pale plumage or a pale ground wash with no line in it,
+    within about 10 levels of the page, looks like sky if the polygon comes in from outside
+    the outline; so does an edge that fades out gradually, and a polygon traced exactly round
+    a faint part has no other tone to compare it with. Put `protect` over every pale part
+    near sky first, and look at each green outline on the scan at full size (rule 6). A
+    declaration that hides a doubt is worse than a failing check.
 
 ## How to recut with vignette.py
 
@@ -226,6 +256,9 @@ a fresh review and sign-off.
   chin or breast, blossom, a dry twig end) and would otherwise be read as page. They are never sampled as background and never faded.
   Draw them just outside the paint, or a few px inside where the area meets open page (rule 16).
 - `drop`: polygons removed outright: caption, signatures, an ink speck.
+- `sky`: a list of polygons over painted sky that the cut retones to the page on purpose
+  (rule 22), crop px. `vignette.py` ignores it and cuts the same; `qa.py` leaves those pixels
+  out of *erased* only, and fails if a polygon covers drawing or `protect`.
 - `fade`: `[polygon, px]` as in `plate.py`, where a wash has no edge of its own.
 - `tailoff`: strokes clipped by the scan's trimmed page edge (rule 20), each
   `{"what": "Branch end", "start": [x, y], "end": [x, y], "width": px}`. `start` is on the
