@@ -257,11 +257,19 @@ scan, the box, `rotate` if any) and `params.json`:
 tools/recut.sh /path/to/fugleramme work/experiments/<topic>/<species>/v001
 ```
 
-That runs `vignette.py` (writes `cut.png`, `check.jpg`, `debug-mask.png`, `cut-stats.json`),
-upstream's `finish.py` (writes `final-finish.png`) and `tone.py` (writes `final.png`,
-`tone.json`). Then `fugart replace <species> --candidate <folder> --notes "..."` files it as a
-new immutable revision, re-running the crop natively when the box changed, and the bird needs
-a fresh review and sign-off.
+That runs `vignette.py` (writes `cut.png`, `check.jpg`, `debug-mask.png`, `debug-spec.png`,
+`cut-stats.json`), upstream's `finish.py` (writes `final-finish.png`), `tone.py` (writes
+`final.png`, `tone.json`) and `qa.py`. Then `fugart replace <species> --candidate <folder>
+--notes "..."` files it as a new immutable revision, re-running the crop natively when the
+box changed, and the bird needs a fresh review and sign-off.
+
+While trying `tailoff` values, `tools/recut.sh <upstream> <folder> --fast` skips the slow
+part: `vignette.py --cache` keeps the background field in `.vignette-bg-cache.npz` and
+reuses it while the crop, the script and every parameter the field is made from (`zone`,
+`protect`, `round`, `drop`, `balance`, `sigma`, `tol`) are unchanged, so the cut is the
+same as a full run's. `cut-stats.json` then says `"cached_bg": true` and `fugart replace`
+refuses the candidate. Before filing, run `recut.sh` once more without `--fast`: that cuts
+in full and removes the cache file.
 
 `params.json`:
 
@@ -292,7 +300,17 @@ a fresh review and sign-off.
 - `reach`: px from ink within which faint tone joined to the drawing is kept (default 48).
 
 Read `debug-mask.png` after every run: white is kept drawing, grey the margin, red is ink
-that was not connected to a seed and got dropped.
+that was not connected to a seed and got dropped. `debug-spec.png` draws `params.json` on the
+crop: `drop` in red, `protect` (as rounded) in blue, each `tailoff` corridor and its axis in
+green. Look at it before trusting a polygon's coordinates.
+
+`qa.py` writes `edge-crops.png`, the scan beside the cut at full size round every `tailoff`
+corridor and `drop` polygon, and a `spec` entry in `qa.json` for polygons that work against
+each other: `protect` crossed by a `tailoff` corridor (the tailoff wins there), two
+overlapping corridors, and a `drop` whose edge runs through ink, which is a straight cut
+(rule 10). `spec` only warns (`warn spec` in the output, "look" on the review page) and
+never fails the cut. Look at each one in `edge-crops.png`, then fix the polygon or leave it
+knowing why.
 
 Keep each candidate's `params.json` with its cut: `fugart replace` files the recipe with the
 revision, so the next plate can start from one that worked. That includes every `.py` and

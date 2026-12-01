@@ -23,6 +23,8 @@ RECIPE = (
     "final-finish.png",
     "lost.jpg",
     "erased.jpg",
+    "edge-crops.png",
+    "debug-spec.png",
 )
 RECIPE_SUFFIXES = (".py", ".md")
 
@@ -293,6 +295,13 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             ).fetchone()[0]
         )
         old = workspace / f"work/cuts/{bird['key']}/r{before['cut_revision']:03d}"
+        stats_path = candidate / "cut-stats.json"
+        stats = json.loads(stats_path.read_text()) if stats_path.is_file() else {}
+        if isinstance(stats, dict) and stats.get("cached_bg"):
+            raise ValueError(
+                "candidate was cut from vignette.py's cached background field; run "
+                "tools/recut.sh <upstream> <candidate> without --fast before replace"
+            )
         digests = {
             name: sources.sha256(candidate / name) for name in ("crop.png", "cut.png", "final.png")
         }
