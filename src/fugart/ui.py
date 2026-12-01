@@ -12,7 +12,9 @@ POST must carry the per-launch token embedded in the page.
 
 import hashlib
 import json
+import math
 import mimetypes
+import re
 import secrets
 import threading
 import unicodedata
@@ -96,6 +98,91 @@ def feedback_path(workspace: Path) -> Path:
     return workspace / "work/feedback.jsonl"
 
 
+# A point as the final step's viewer prints it under the plate: "x, y" in whole pixels. A
+# number that is part of a decimal or of a longer list (a bird box, say) is not one.
+POINT = re.compile(r"(?<![\d.])(?<!,)(?<!,\s)(\d{1,5})\s*,\s*(\d{1,5})(?![\d.])(?!\s*,\s*\d)")
+
+
+def review_frame(workspace: Path, key: str, built: dict) -> dict | None:
+    """Where a built review's layers sit over the crop of the cut it was built from.
+
+    Measured from the files, with none of upstream's constants: the review's `cut.png` layer
+    is the shipped plate on the review canvas, so its alpha bounds are where the plate lies,
+    and the plate is the cut revision's `cut.png` trimmed to its own alpha bounds and scaled.
+    None when the layers are not there or do not have that shape.
+    """
+    record = built["record"]
+    revision = record["inputs"]["cut_revision"]
+    layer = workspace / record["folder"] / "img" / key / "cut.png"
+    cut = workspace / f"work/cuts/{key}/r{revision:03d}/cut.png"
+    if not layer.is_file() or not cut.is_file():
+        return None
+    with Image.open(layer) as shown:
+        canvas, plate = shown.size, shown.convert("RGBA").getchannel("A").getbbox()
+    with Image.open(cut) as made:
+        trim = made.convert("RGBA").getchannel("A").getbbox()
+    if not plate or not trim:
+        return None
+    margin = plate[0]
+    # upstream's build.py puts the plate one margin in from every side of the canvas
+    if plate[1] != margin or canvas != (plate[2] + margin, plate[3] + margin):
+        return None
+    return {
+        "review": built["id"],
+        "cut_revision": revision,
+        "canvas": list(canvas),
+        "plate": list(plate),
+        "trim": list(trim),
+    }
+
+
+def to_crop(frame: dict, x: int, y: int) -> list[int] | None:
+    """A viewer pixel as a pixel of the cut revision's crop.png, or None off the plate.
+
+    The same arithmetic as upstream's build.py, which resizes the crop's region
+    (trim grown by margin / scale on every side) onto the whole canvas.
+    """
+    (left, top, right, bottom), (x0, y0, x1, y1) = frame["plate"], frame["trim"]
+    if not (left <= x < right and top <= y < bottom):
+        return None  # the viewer prints a point only on the plate
+    width, height = frame["canvas"]
+    grown = left * (x1 - x0) / (right - left)  # the canvas margin in crop px
+    # the centre of the viewer pixel, as Pillow's resize places it
+    return [
+        math.floor(x0 - grown + (x + 0.5) * (x1 - x0 + 2 * grown) / width),
+        math.floor(y0 - grown + (y + 0.5) * (y1 - y0 + 2 * grown) / height),
+    ]
+
+
+def mapped_points(workspace: Path, db, key: str, notes: str) -> dict:
+    """Viewer points in a note on the final step, read against the review then on the page.
+
+    Worked out once, when the note is left, and kept with it: the numbers belong to that
+    review build and that cut revision's crop, and a later recut or recrop moves both.
+    Nothing is added when the note has no point on the plate or the review cannot be read.
+    """
+    points = [(int(x), int(y)) for x, y in POINT.findall(notes)]
+    built = review.latest(db, key) if points else None
+    if not built or built["state"] != "complete":
+        return {}
+    try:
+        frame = review_frame(workspace, key, built)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    mapped = [
+        {"ui": [x, y], "crop": crop}
+        for x, y in dict.fromkeys(points)
+        if frame and (crop := to_crop(frame, x, y))
+    ]
+    if not mapped:
+        return {}
+    return {
+        "review": frame["review"],
+        "cut_revision": frame["cut_revision"],
+        "mapped_coords": mapped,
+    }
+
+
 def feedback(workspace: Path, key: str | None = None, *, open_only: bool = False) -> list[dict]:
     """Notes in the order they were left, each with its resolution if it has one."""
     notes, resolved = {}, {}
@@ -125,8 +212,11 @@ def leave_feedback(workspace: Path, key: str, gate: str, notes: str, by: str) ->
         raise ValueError("feedback needs a gate, notes and a name")
     with store.connect(workspace, readonly=True) as db:
         key = store.find_species(db, key)["key"]
+        # only the final step's viewer prints points
+        points = mapped_points(workspace, db, key, notes) if gate == "final" else {}
     return append_feedback(
-        workspace, {"species": key, "gate": gate, "notes": notes.strip(), "by": by.strip()}
+        workspace,
+        {"species": key, "gate": gate, "notes": notes.strip(), "by": by.strip()} | points,
     )
 
 

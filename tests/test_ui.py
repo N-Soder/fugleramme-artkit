@@ -1,17 +1,23 @@
 """fugart ui: the page's API calls the same gates as the CLI, and nothing else gets in."""
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 from conftest import cli
+from PIL import Image, ImageDraw
 from test_boxing import imported
 from test_imports import reviewable
 from test_review import boxed
 
-from fugart import review, ui
+from fugart import cutout, review, revisions, ui, upstream
 
 assert imported and reviewable and boxed
 
@@ -170,3 +176,197 @@ def test_a_settled_box_cannot_be_redrawn_from_the_page(server):
     # the fixture bird was imported, not replaced, so its box is settled
     status, raw = call(base + "/api/box", body, token)
     assert status == 400 and b"box" in raw
+
+
+MARGIN = 40
+
+
+def review_layer(workspace, built, plate=(400, 350), margin=MARGIN):
+    """The review's cut.png layer as upstream's build.py lays it out: the plate on a canvas
+    one margin larger on every side. The fixture's stand-in build writes placeholders."""
+    layer = workspace / built["record"]["folder"] / "img/hirundo-neoxena/cut.png"
+    canvas = Image.new("RGBA", (plate[0] + 2 * margin, plate[1] + 2 * margin))
+    canvas.paste((90, 70, 50, 255), (margin, margin, margin + plate[0], margin + plate[1]))
+    canvas.save(layer)
+    return layer
+
+
+def leave(base, token, notes, gate="final"):
+    note = {"species": "hirundo-neoxena", "gate": gate, "notes": notes, "reviewer": "Reviewer"}
+    status, raw = call(base + "/api/feedback", note, token)
+    assert status == 200, raw
+    return json.loads(raw)
+
+
+def test_a_note_on_the_final_step_maps_viewer_points_to_the_crop(server):
+    workspace, _, base, token = server
+    built = review.build(workspace, "Welcome Swallow")
+    # the fixture's cut is the whole 800x700 crop, shipped here at half size
+    layer = review_layer(workspace, built)
+    left = leave(
+        base,
+        token,
+        "Notch at 140, 240 and at (439,389). Not points: margin 10, 10; rule 6, 13; "
+        "box [0.1, 0.2, 0.8, 0.9]; sizes 100, 200, 300; 12.5, 40",
+    )
+    assert left["mapped_coords"] == [
+        {"ui": [140, 240], "crop": [201, 401]},
+        {"ui": [439, 389], "crop": [799, 699]},  # the plate's last pixel is the crop's
+    ]
+    assert (left["review"], left["cut_revision"]) == (built["id"], 1)
+    assert "mapped_coords" not in leave(base, token, "Tail tip at 140, 240", gate="cut")
+    assert "mapped_coords" not in leave(base, token, "Nothing to point at")
+
+    # The points belong to the review the note was left on: a later build does not move them.
+    layer.chmod(0o644)
+    review_layer(workspace, built, plate=(200, 175))
+    listed = cli(workspace, "feedback", "--json")
+    assert [note.get("mapped_coords") for note in listed] == [left["mapped_coords"], None, None]
+    plain = subprocess.run(
+        [sys.executable, "-m", "fugart.cli", "--workspace", str(workspace), "feedback"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert (
+        f"points on the plate -> cut r001 crop.png, from review {built['id']}: "
+        "(140, 240) -> (201, 401); (439, 389) -> (799, 699)" in plain.stdout
+    )
+
+
+@pytest.mark.parametrize("fault", ["no review", "placeholder", "off centre", "no cut"])
+def test_a_note_is_kept_without_points_when_the_review_cannot_be_read(server, fault):
+    workspace, _, base, token = server
+    if fault != "no review":
+        built = review.build(workspace, "Welcome Swallow")
+        if fault == "off centre":  # not the canvas upstream builds: nothing is guessed
+            layer = review_layer(workspace, built)
+            with Image.open(layer) as canvas:
+                wider = Image.new("RGBA", (canvas.width + 30, canvas.height))
+                wider.paste(canvas, (0, 0))
+            wider.save(layer)
+        elif fault == "no cut":
+            review_layer(workspace, built)
+            cut = workspace / "work/cuts/hirundo-neoxena/r001/cut.png"
+            cut.rename(cut.with_name("cut-moved.png"))
+    left = leave(base, token, "Notch at 140, 240")
+    assert left["notes"] == "Notch at 140, 240" and "mapped_coords" not in left
+    assert cli(workspace, "feedback", "--json")[0]["id"] == left["id"]
+
+
+def scan_layer(crop, trim, plate, margin=MARGIN):
+    """The scan on the review canvas, resized as upstream's build.py does it."""
+    x0, y0, x1, y1 = trim
+    grown = margin / (plate[0] / (x1 - x0))
+    wide = Image.new("RGB", (crop.width + 400, crop.height + 400), "white")
+    wide.paste(crop, (200, 200))
+    region = (x0 - grown + 200, y0 - grown + 200, x1 + grown + 200, y1 + grown + 200)
+    canvas = (plate[0] + 2 * margin, plate[1] + 2 * margin)
+    return wide.resize(canvas, Image.Resampling.LANCZOS, box=region)
+
+
+def centre_of(image, colour):
+    """The middle of the pixels nearest one marker colour."""
+    close = [
+        (x, y)
+        for y in range(image.height)
+        for x in range(image.width)
+        if max(abs(a - b) for a, b in zip(image.getpixel((x, y)), colour, strict=True)) < 60
+    ]
+    assert close, colour
+    return (
+        round(sum(x for x, _ in close) / len(close)),
+        round(sum(y for _, y in close) / len(close)),
+    )
+
+
+MARKS = {(255, 0, 0): (300, 260), (0, 0, 255): (1010, 300), (0, 200, 0): (640, 770)}
+
+
+def marked_crop(size=(1200, 900)):
+    crop = Image.new("RGB", size, (232, 224, 205))
+    for colour, (x, y) in MARKS.items():
+        crop.paste(colour, (x - 6, y - 6, x + 7, y + 7))
+    return crop
+
+
+@pytest.mark.parametrize("plate", [(450, 300), (900, 600), (333, 222)])
+def test_viewer_points_land_on_the_crop_pixel_the_canvas_shows(plate):
+    trim = [150, 180, 1050, 780]
+    shown = scan_layer(marked_crop(), trim, plate)
+    frame = {
+        "canvas": list(shown.size),
+        "plate": [MARGIN, MARGIN, MARGIN + plate[0], MARGIN + plate[1]],
+        "trim": trim,
+    }
+    for colour, (x, y) in MARKS.items():
+        cx, cy = ui.to_crop(frame, *centre_of(shown, colour))
+        # within the crop pixels one canvas pixel covers
+        assert abs(cx - x) <= 2 and abs(cy - y) <= 2, (colour, cx, cy)
+    assert ui.to_crop(frame, MARGIN - 1, MARGIN + 5) is None
+    assert ui.to_crop(frame, MARGIN + plate[0], MARGIN + 5) is None
+
+
+def test_viewer_points_agree_with_a_review_built_by_upstream(tmp_path):
+    """The real finish.py, add_bird.prepare and platereview/build.py, on a marked plate."""
+    checkout = os.environ.get("FUGART_TEST_UPSTREAM")
+    if not checkout:
+        pytest.skip("set FUGART_TEST_UPSTREAM to build a review with upstream's tools")
+    root, workspace = Path(checkout), tmp_path / "companion"
+    cut = workspace / "work/cuts/marked/r001"
+    cut.mkdir(parents=True)
+    big = {colour: (2 * x, 2 * y) for colour, (x, y) in MARKS.items()}
+    crop = Image.new("RGB", (2400, 1800), (232, 224, 205))
+    ImageDraw.Draw(crop).ellipse((330, 250, 2130, 1650), fill=(120, 100, 80))
+    for colour, (x, y) in big.items():
+        crop.paste(colour, (x - 12, y - 12, x + 13, y + 13))
+    crop.save(cut / "crop.png")
+    alpha = Image.new("L", crop.size, 0)
+    ImageDraw.Draw(alpha).ellipse((300, 220, 2160, 1680), fill=255)
+    made = crop.convert("RGBA")
+    made.putalpha(alpha)
+    made.save(cut / "cut.png")
+
+    finished = upstream.native(
+        root, workspace, cutout.FINISH, str(cut / "cut.png"), str(cut / "final.png")
+    )
+    assert finished["returncode"] == 0, finished["stderr"]
+    revisions.prepare(root, workspace, cut)
+    style = tmp_path / "style"
+    (style / "birds").mkdir(parents=True)
+    shutil.copyfile(cut / "shipped.webp", style / "birds/marked.webp")
+    folder = workspace / "work/review/marked/review-0001"
+    folder.mkdir(parents=True)
+    plates = [
+        {
+            "id": "marked",
+            "name": "Marked",
+            "pr": "",
+            "plate": str(style / "birds/marked.webp"),
+            "scan": str(cut / "crop.png"),
+            "cut": str(cut / "cut.png"),
+        }
+    ]
+    (folder / "plates.json").write_text(json.dumps(plates))
+    result = upstream.native(root, workspace, "tools/platereview/build.py", str(folder))
+    assert result["returncode"] == 0, result["stderr"]
+
+    built = {
+        "id": 1,
+        "record": {
+            "folder": str(folder.relative_to(workspace)),
+            "inputs": {"cut_revision": 1},
+        },
+    }
+    frame = ui.review_frame(workspace, "marked", built)
+    with Image.open(style / "birds/marked.webp") as plate:
+        assert 1195 <= plate.width <= 1200  # shipped at upstream's cap: the canvas is scaled
+        margin = frame["plate"][0]
+        assert frame["canvas"] == [plate.width + 2 * margin, plate.height + 2 * margin]
+    assert frame["trim"] == [300, 220, 2161, 1681]
+    with Image.open(folder / "img/marked/scan.png") as shown:
+        shown = shown.convert("RGB")
+        assert list(shown.size) == frame["canvas"]
+        for colour, (x, y) in big.items():
+            cx, cy = ui.to_crop(frame, *centre_of(shown, colour))
+            assert abs(cx - x) <= 2 and abs(cy - y) <= 2, (colour, cx, cy)
