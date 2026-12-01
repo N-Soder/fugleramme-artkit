@@ -271,6 +271,47 @@ def test_replace_accepts_a_wider_crop_the_native_tool_reproduces(candidate, monk
     assert review.build(workspace, "Welcome Swallow")["record"]["inputs"]["cut_revision"] == 2
 
 
+@pytest.mark.parametrize("filed", [True, False])
+def test_a_cut_that_kept_its_crop_can_still_be_recropped(candidate, monkeypatch, filed):
+    workspace, _root, folder = candidate
+    cuts = workspace / "work/cuts/hirundo-neoxena"
+    # the crop is the previous cut's, so its spec is filed, not whatever the candidate holds
+    (folder / "spec.json").write_text('{"box": [0, 0, 1, 1]}')
+    replace(candidate)
+    assert (cuts / "r002/spec.json").read_bytes() == (cuts / "r001/spec.json").read_bytes()
+    with store.connect(workspace) as db:
+        assert cutout.show(db, workspace, "Welcome Swallow")["current"]["intact"]
+        if not filed:  # as replace left it before it filed the spec
+            db.execute("DELETE FROM artifacts WHERE path LIKE '%r002/spec.json'")
+            (cuts / "r002/spec.json").unlink()
+    recropped(candidate, monkeypatch)
+    result = replace(candidate)
+    assert result["cut_revision"] == 3
+    assert result["geometry_entry"]["box"] == pytest.approx([0.05, 0.1, 0.4, 0.45])
+    assert json.loads((cuts / "r003/spec.json").read_text())["box"] == [0, 0, 1600, 1400]
+
+
+@pytest.mark.parametrize("other", ["crop", "scan", "failed"])
+def test_a_spec_is_not_taken_from_a_cut_of_something_else(candidate, other):
+    workspace, _root, _folder = candidate
+    replace(candidate)
+    cuts = workspace / "work/cuts/hirundo-neoxena"
+    log = json.loads((cuts / "r001/log.json").read_text())
+    scan = log["scan"]
+    (cuts / "r002/spec.json").unlink()
+    assert revisions.crop_spec(cuts / "r002", scan) == cuts / "r001/spec.json"
+    (cuts / "r003").mkdir()
+    assert revisions.crop_spec(cuts / "r003", scan) is None  # a manual export has no crop
+    for name in ("crop.png", "log.json"):
+        (cuts / "r001" / name).chmod(0o644)
+    if other == "crop":
+        Image.new("RGB", (3, 3)).save(cuts / "r001/crop.png")
+    else:
+        changed = {"scan": {"sha256": "0"}} if other == "scan" else {"error": "cut failed"}
+        (cuts / "r001/log.json").write_text(json.dumps(log | changed))
+    assert revisions.crop_spec(cuts / "r002", scan) is None
+
+
 def test_replace_rejects_a_crop_the_native_tool_does_not_reproduce(candidate, monkeypatch):
     workspace, root, _ = candidate
     before = (root / PLATE).read_bytes()
