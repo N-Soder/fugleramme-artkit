@@ -1,4 +1,4 @@
-<h1><img src="docs/images/logo.svg" alt="fugart: missing plates for Fugleramme" width="400"></h1>
+<h1><img src="src/fugart/icon.png" alt="" width="72" align="middle"> <img src="docs/images/logo.svg" alt="fugart: missing plates for Fugleramme" width="350" align="middle"></h1>
 
 Fugleramme is a bird frame. It listens with BirdNET and shows each bird it hears as a
 hand-cut 1800s natural-history plate. Birds without a plate show nothing, and the
@@ -22,13 +22,14 @@ finished plate, and every cut is kept. Upstream's own tools do the cutting and r
 | `checklist build` | Lists the birds regularly seen in a country or state that BirdNET can hear. Same query as the coverage page. |
 | `inventory` | Splits that list into birds with art and birds without. |
 | `batch create` | Picks one to five missing birds. |
-| `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. |
+| `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. After an import, `withdraw` first. |
 | `source approve` ✋ | A person checks the plate, species and licence. |
 | `fetch` | Downloads and verifies the scan. |
 | `cutout` | Cuts the bird out with upstream's tools. Each cut is a new revision. |
 | `import` | Adds the plate to your checkout. Nothing is committed. |
 | `box` | Sets the bird box. |
 | `review build` / `approve` ✋ | Builds upstream's previews, and a person signs off. |
+| `withdraw` | Takes a provisional import back out of your checkout, for example to switch plates. Refuses if the checkout no longer holds exactly what fugart wrote. |
 
 `fugart ui` shows all of this one bird at a time, with what's waiting on you at the top.
 
@@ -163,5 +164,12 @@ uv build
 
 ## License
 
-MIT; see [LICENSE](LICENSE). Scans and artwork are not part of this repository and belong to
+MIT; see [LICENSE](LICENSE). Scans and plates are not part of this repository and belong to
 their sources. Fugleramme's artwork is CC BY-SA 4.0; see upstream for its terms.
+
+The icon, `src/fugart/icon.png`, is the exception to MIT. It is a tilted, cropped close-up of
+the ruby-throated hummingbird in
+[Fugleramme](https://github.com/arnegiacomo/fugleramme)'s `classic` artwork, laid on a paper
+background. Fugleramme cut it from a Louis Agassiz Fuertes plate in *Birds of New York*
+(Eaton, 1910-1914). Like that artwork it is
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

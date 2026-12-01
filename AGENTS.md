@@ -40,8 +40,9 @@ the command you are about to run.
 3. After approval: `fugart fetch`, write a spec, cut (`fugart cutout`, or `tools/recut.sh`
    then `fugart replace`). Look at full-size close-ups yourself before showing anyone.
 4. `fugart import`, propose a box with `fugart box --propose` if asked, `fugart review build`.
-   Point the person at `fugart ui` for the final decision.
-5. Resolve each feedback note with `fugart feedback --resolve ID --notes "what changed"`.
+5. Leave a one-line note per bird on what to look at first (`fugart note SPECIES --text "..."`),
+   then point the person at `fugart ui` for the final decision.
+6. Resolve each feedback note with `fugart feedback --resolve ID --notes "what changed"`.
 
 ## Development
 

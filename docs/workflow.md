@@ -85,6 +85,21 @@ agent lists the queue with `fugart feedback` and closes each note with
 `fugart feedback --resolve ID --notes "what changed" --by NAME`. Nothing is posted upstream
 from the page.
 
+An agent can leave one line on a bird's current cut, the single biggest thing to notice:
+
+```bash
+uv run fugart note 'Welcome Swallow' --text 'Left tail streamer is faint in the scan' --by NAME
+uv run fugart note 'Welcome Swallow'            # print it
+uv run fugart note 'Welcome Swallow' --clear    # remove it
+```
+
+It shows as "Agent note" above the decision on the cut and final steps. It is one line of at
+most 120 characters, and `--by` defaults to `agent`. Setting it again replaces what is shown.
+The note belongs to one cut revision, so a recut or replace hides it; a bird with no current
+cut (none made, or made from a superseded source) cannot have one. Notes are kept in
+`work/notes.jsonl`, which is only added to. A note is not an approval: it changes no phase,
+approval or review evidence, and does not make a review stale.
+
 The server listens on 127.0.0.1 only, rejects other Host headers, and accepts a POST only
 with the token embedded in the page it served.
 
@@ -183,8 +198,10 @@ in history, unchanged. Approve the new revision, `fetch` its scan and `cutout` a
 Until then `fugart show` marks the latest cut `superseded`, `fugart ui` shows no
 current cut, and `import`, `revalidate`, `box`, `replace` and `review build` refuse it.
 The bird must be unblocked. Once a plate is in the checkout (`imported`, `boxed` or
-later), or while an import, box or replacement journal is pending, `source record`
-refuses: a new source would leave that plate stale.
+later), or while an import, box, replacement or withdrawal journal is pending, `source
+record` refuses: a new source would leave that plate stale. `fugart withdraw` (see
+[Withdraw an import](#withdraw-an-import)) takes the plate back out and returns the bird
+to `needs-review`, where a new source can be recorded.
 
 Fetch allows an explicit list of scan providers (Internet Archive, Wikimedia image
 storage, Project Gutenberg, the Biodiversity Heritage Library and the University of
@@ -277,6 +294,8 @@ quality approval still follow.
 It refuses unless the bird is unblocked at `needs-review`, the cut's files
 still match their recorded hashes, existing uncommitted artwork matches completed
 operation journals exactly, and its `HEAD` matches either the cut's dry run or a fresh intact revalidation.
+A cut made by `replace` has no dry run of its own, so after a withdrawal it is revalidated
+before it is imported again.
 
 `add_bird.py` numbers a new variant on every call, so an import is never
 retried blind. The attempt is journaled before the tool runs and the checkout
@@ -388,13 +407,23 @@ uv run fugart replace 'Welcome Swallow' \
 ```
 
 The candidate must provide matching `crop.png`, RGBA `cut.png` in that crop's
-coordinates, and `final.png`. The scan crop must match the previous revision.
+coordinates, and `final.png`. The scan crop must match the previous revision, whose
+`spec.json` is then filed with the new one, or the candidate's own `spec.json` must name
+the approved scan and a box that `plate.py` crops to the same pixels, with the previous
+cut's `rotate`.
 Replacement creates an immutable cut revision, prepares the WebP with native
 helpers, backs up the previous asset and geometry, and journals the intended
 writes before updating the existing filename. It projects the previous human
 bird box through the original crop coordinates and retains that method in the
 review evidence. Old quality approvals become stale. A retry reconciles the
 pending replacement, refusing conflicting edits instead of creating another cut.
+
+The recipe is filed with the cut: `params.json`, the reports `recut.sh` leaves, and every
+`.py` and `.md` file at the top of the candidate folder (`NOTES.md`, any extra script).
+If the images are the same but the recipe or a report differs, `replace` files a new
+revision, and the bird needs a fresh review and sign-off; with the same outline and crop
+the box stays exactly as it was. If every file matches the current revision it files
+nothing and says so under `unchanged`.
 
 An agent may propose a box for an imported plate for the human to inspect:
 
@@ -406,3 +435,40 @@ uv run fugart box 'Black Swan' --propose 0.035 0.015 0.945 0.79 \
 The journal and final review explicitly identify these as agent-proposed boxes.
 They are geometry for review, never human quality approvals. Build a fresh final
 review and inspect its artwork, box and web/panel previews before recording sign-off.
+
+## Withdraw an import
+
+To take a bird's provisional import back out of the checkout, for example to switch to a
+different plate after it was imported, boxed, replaced or reviewed:
+
+```bash
+uv run fugart withdraw 'Silver Gull' \
+  --notes 'Switching to the Gould plate to match the rest of the batch.'
+```
+
+Withdraw works on an unblocked bird at `imported`, `boxed`, `approved` or `ready-pr` with
+no import, box or replacement journal pending. It reads this bird's completed import,
+box and replace journals since its last withdrawal and checks the checkout against them
+first: the plate's hash, its `manifest.json` entry and its `geometry.json` entry must be
+exactly what the last journals wrote, and every other uncommitted change must match the
+completed journals of other birds (the same check `import` makes). If anything differs it
+refuses, names what differs, and changes nothing. It also refuses when the plate is
+tracked at `HEAD` or `HEAD` changed this bird's entries since the import.
+
+It journals what it will write, then for this bird only: removes the plate, puts its
+manifest entry and geometry entry back as they were before the import (normally that means
+removing them) and leaves every other bird's entries and files alone. Files are written as
+upstream writes them (`manifest.json` indent 2, `geometry.json` indent 1, sorted keys); a
+file that ends up as it is at `HEAD` gets `HEAD`'s bytes back, and a `geometry.json` the box
+created, absent at `HEAD`, is removed again once empty. Nothing is committed.
+
+The bird returns to `needs-review` with an `import-withdrawn` event carrying the notes.
+Cut revisions stay; the current cut can be imported again (a replacement cut after
+`revalidate`), or a new source can be recorded. The old import, box, replace, review and
+approval records stay as history; `fugart show` and `fugart ui` no longer show them as the
+bird's current import, box or review.
+
+While a withdrawal is pending, nothing else writes to the checkout. If it was interrupted,
+run `withdraw` again: it checks each of its files is either as it was before or as the
+journal says it will be, finishes the writes, and refuses (recording a
+`withdraw-conflict` event) if anything else changed meanwhile.

@@ -179,9 +179,16 @@ def cuts_to_supersede(db: sqlite3.Connection, key: str, source_id: int) -> list[
     may already have written into the checkout; that has to be settled first.
     """
     if int(store.config(db)["schema_version"]) >= 4:
-        for row in db.execute(
-            "SELECT kind, state FROM operations WHERE species_key=? AND kind IN ('import','box','replace') ORDER BY id",
+        # Journals before a completed withdrawal are history: that artwork left the checkout.
+        withdrawn = db.execute(
+            "SELECT MAX(id) FROM operations WHERE species_key=? AND kind='withdraw' "
+            "AND state='complete'",
             (key,),
+        ).fetchone()[0]
+        for row in db.execute(
+            "SELECT kind, state FROM operations WHERE species_key=? "
+            "AND kind IN ('import','box','replace','withdraw') AND id>? ORDER BY id",
+            (key, withdrawn or 0),
         ):
             if row["state"] == "started":
                 raise ValueError(
@@ -191,7 +198,7 @@ def cuts_to_supersede(db: sqlite3.Connection, key: str, source_id: int) -> list[
             if row["state"] == "complete":
                 raise ValueError(
                     f"a completed {row['kind']} put this bird's artwork in the checkout; "
-                    "a new source cannot be recorded for it"
+                    "take it out with fugart withdraw before recording a new source"
                 )
     if int(store.config(db)["schema_version"]) < 3:
         return []
@@ -221,8 +228,9 @@ def record(workspace: Path, identifier: str, path: Path) -> dict:
             raise ValueError(
                 f"{bird['key']} is at {bird['state']} and its plate is already in the checkout; "
                 "a new source would leave that plate stale. A new source can be recorded only "
-                "up to needs-review; a boxed bird can still be recut from its approved scan "
-                "with fugart replace"
+                "up to needs-review: run fugart withdraw to take this bird's import out of the "
+                "checkout and return it to needs-review, or recut a boxed bird from its "
+                "approved scan with fugart replace"
             )
         old = current(db, bird["key"])
         if old and old["fingerprint"] == fingerprint:

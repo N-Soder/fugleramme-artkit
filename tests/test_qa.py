@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 QA = Path(__file__).parents[1] / "tools/qa.py"
 PAGE = (232, 224, 205)  # an aged page
@@ -200,3 +200,86 @@ def test_faded_foxing_is_reported_not_failed(art_python, tmp_path):
     result = art_python(tmp_path)
     erased = verdict(tmp_path)["erased"]
     assert erased["ok"] and erased["foxing"], result.stdout
+
+
+# A page that browns toward the gutter at the top: blue falls 46 levels over 240 px, well
+# past the first pass's tolerance of the page tone, but smoothly (Singing Honeyeater, perth-01).
+BROWNING = (12, 30, 46)
+GUTTER_PX = 240
+HIGH_BIRD = [200, 60, 420, 240]  # its back sits in the browned band
+TWIG = [(395, 100), (530, 100)]
+CHIN = [400, 112, 446, 150]  # white, joined to the bird by the bill
+
+
+def gutter(flat, browned):
+    """The scan of `flat` on a page browned toward the top, as paper darkens what is on it."""
+    if not browned:
+        return flat.copy()
+    shade = Image.new("RGB", flat.size, (255, 255, 255))
+    draw = ImageDraw.Draw(shade)
+    for y in range(GUTTER_PX):
+        t = 1 - y / GUTTER_PX
+        tone = tuple(round(255 * (p - t * b) / p) for p, b in zip(PAGE, BROWNING, strict=True))
+        draw.line([(0, y), (SIZE[0], y)], fill=tone)
+    return ImageChops.multiply(flat, shade)
+
+
+def gutter_plate(folder, browned, part=None, fade=False, eat=False):
+    """A bird high on the page, perhaps with a pale part; the cut on the flattened page.
+
+    `fade` paints the part over in page tone and keeps it opaque (erased); `eat` leaves it
+    out of the outline (lost). vignette.py lands the page on one tone, so the cut does too.
+    """
+    flat = Image.new("RGB", SIZE, PAGE)
+    draw = ImageDraw.Draw(flat)
+    draw.ellipse(HIGH_BIRD, fill=(90, 70, 50))
+    kept = [HIGH_BIRD]
+    if part == "twig":
+        draw.line(TWIG, fill=(212, 202, 182), width=10)
+        kept.append([TWIG[0][0], 85, TWIG[1][0] + 5, 115])
+    elif part == "chin":
+        draw.ellipse(CHIN, fill=(246, 243, 234))
+        kept.append(CHIN)
+    gutter(flat, browned).save(folder / "crop.png")
+    alpha = Image.new("L", SIZE, 0)
+    for box in kept if not eat else kept[:1]:
+        ImageDraw.Draw(alpha).ellipse([box[0] - 10, box[1] - 10, box[2] + 10, box[3] + 10], 255)
+    cut = flat.copy()
+    if fade and part == "twig":
+        ImageDraw.Draw(cut).line([(420, 100), (530, 100)], fill=PAGE, width=14)
+    elif fade and part == "chin":
+        ImageDraw.Draw(cut).ellipse([404, 108, 450, 154], fill=PAGE)
+    cut.putalpha(alpha)
+    cut.save(folder / "cut.png")
+    cut.crop(alpha.getbbox()).save(folder / "final.png")
+    (folder / "params.json").write_text(json.dumps({"seeds": [[310, 150]]}))
+
+
+def test_clean_cut_on_a_browned_page_passes(art_python, tmp_path):
+    # The browning is page: not a clipped box along the top, not lost wash, not erased.
+    gutter_plate(tmp_path, browned=True, part="twig")
+    result = art_python(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    qa = verdict(tmp_path)
+    assert qa["box"]["ok"] and qa["lost"]["ok"] and qa["erased"]["ok"]
+    assert not qa["erased"]["blobs"] and not qa["lost"]["specks"]
+
+
+@pytest.mark.parametrize("browned", [False, True], ids=["flat", "browned"])
+@pytest.mark.parametrize("part", ["chin", "twig"])
+def test_faint_drawing_faded_to_page_fails_on_any_page(art_python, tmp_path, browned, part):
+    # Following the page's browning must not take in faint drawing on it (PR #348).
+    gutter_plate(tmp_path, browned=browned, part=part, fade=True)
+    result = art_python(tmp_path)
+    assert result.returncode == 1, result.stdout
+    qa = verdict(tmp_path)
+    assert qa["lost"]["ok"] and not qa["erased"]["ok"], result.stdout
+
+
+def test_faint_twig_cut_away_on_a_browned_page_fails(art_python, tmp_path):
+    # Left transparent rather than faded. (A chin this small sits under lost_pale_px on any
+    # page; erased cannot see transparency. The full-size look in rule 6 covers it.)
+    gutter_plate(tmp_path, browned=True, part="twig", eat=True)
+    result = art_python(tmp_path)
+    assert result.returncode == 1, result.stdout
+    assert not verdict(tmp_path)["lost"]["ok"], result.stdout

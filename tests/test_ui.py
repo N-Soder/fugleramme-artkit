@@ -54,6 +54,15 @@ def test_page_carries_its_token_and_overview_lists_the_batch_bird(server):
     assert "status" in json.loads(raw)
 
 
+def test_page_shows_the_icon_in_its_header_and_as_the_favicon(server):
+    _, _, base, _ = server
+    page = call(base + "/")[1].decode()
+    assert '<link rel="icon" type="image/png" href="/icon.png">' in page
+    assert '<img src="/icon.png"' in page
+    status, icon = call(base + "/icon.png")
+    assert status == 200 and icon.startswith(b"\x89PNG")
+
+
 def test_bird_shows_each_gate_and_the_saved_box(server):
     _, _, base, _ = server
     status, raw = call(base + "/api/bird/hirundo-neoxena")

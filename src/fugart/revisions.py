@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from datetime import UTC, datetime
@@ -11,22 +12,27 @@ from PIL import Image
 
 from . import cutout, fetch, imports, review, sources, store, upstream
 
-# How a candidate was made, kept beside it: scripts, their parameters and their reports.
+# How a candidate was made, kept beside it: its parameters and reports. Any script or
+# Markdown notes at the top of the folder count too, whatever they are called.
 RECIPE = (
-    "repair.py",
     "repair-notes.json",
     "qa.json",
     "params.json",
-    "vignette.py",
-    "tone.py",
     "tone.json",
     "cut-stats.json",
     "final-finish.png",
-    "qa.py",
     "lost.jpg",
     "erased.jpg",
-    "disclosure.md",
 )
+RECIPE_SUFFIXES = (".py", ".md")
+
+
+def recipe(folder: Path) -> dict[str, str]:
+    return {
+        path.name: sources.sha256(path)
+        for path in sorted(folder.iterdir())
+        if path.is_file() and (path.name in RECIPE or path.suffix.lower() in RECIPE_SUFFIXES)
+    }
 
 
 def atomic_write(path: Path, data: bytes):
@@ -62,16 +68,43 @@ def same_pixels(first: Path, second: Path) -> bool:
         return a.mode == b.mode and a.size == b.size and a.tobytes() == b.tobytes()
 
 
-def recrop_plan(candidate: Path, old: Path, scan_file: Path) -> dict:
+def crop_spec(cut: Path, scan: dict) -> Path | None:
+    """The spec a cut's crop was made with, its own or that of the earlier cut it came from.
+
+    A replacement that kept its crop may hold no spec; the crop it kept is an earlier cut's,
+    the same pixels of the same scan, so that cut's box and turn are still this one's.
+    """
+    if not (cut / "crop.png").is_file():
+        return None  # a manual export
+    earlier = [
+        path
+        for path in cut.parent.glob("r*")
+        if re.fullmatch(r"r\d{3,}", path.name) and int(path.name[1:]) <= int(cut.name[1:])
+    ]
+    for folder in sorted(earlier, key=lambda path: int(path.name[1:]), reverse=True):
+        spec, log, crop = (folder / name for name in ("spec.json", "log.json", "crop.png"))
+        if not (spec.is_file() and log.is_file() and crop.is_file()):
+            continue
+        logged = json.loads(log.read_text())
+        if (
+            "error" not in logged
+            and logged["scan"]["sha256"] == scan["sha256"]
+            and same_pixels(crop, cut / "crop.png")
+        ):
+            return spec
+    return None
+
+
+def recrop_plan(candidate: Path, made_with: Path | None, scan_file: Path) -> dict:
     """A wider or narrower crop is still the approved scan when plate.py can reproduce it.
 
     The candidate says how with a spec.json naming the approved scan, a box and the turn
     the previous cut used, so the old bird box can follow through the scan's own pixels.
     """
-    if not (candidate / "spec.json").is_file() or not (old / "spec.json").is_file():
+    if not (candidate / "spec.json").is_file() or made_with is None:
         raise ValueError("replacement must retain the original approved scan crop pixels")
     spec = json.loads((candidate / "spec.json").read_text())
-    previous = json.loads((old / "spec.json").read_text())
+    previous = json.loads(made_with.read_text())
     if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
         raise ValueError(f"recrop spec scan must be the approved scan: {scan_file}")
     if spec.get("rotate") != previous.get("rotate"):
@@ -99,6 +132,8 @@ def project_box(old_cut: Path, new_cut: Path, box: list, frames=None) -> list:
         ox, oy, right, bottom = old.convert("RGBA").getchannel("A").getbbox()
         nx, ny, nr, nb = new.convert("RGBA").getchannel("A").getbbox()
         sizes = old.size, new.size
+    if not frames and (ox, oy, right, bottom) == (nx, ny, nr, nb):
+        return list(box)  # same outline, so not even rounding may move the box
     corners = [
         ox + box[0] * (right - ox),
         oy + box[1] * (bottom - oy),
@@ -228,11 +263,13 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         digests = {
             name: sources.sha256(candidate / name) for name in ("crop.png", "cut.png", "final.png")
         }
+        made_by = recipe(candidate)
+        made_with = crop_spec(old, scan)
         recrop = None
         scan_file = fetch.scan_path(workspace, scan["path"])
         if (old / "crop.png").is_file():
             if not same_pixels(candidate / "crop.png", old / "crop.png"):
-                recrop = recrop_plan(candidate, old, scan_file)
+                recrop = recrop_plan(candidate, made_with, scan_file)
         elif (candidate / "spec.json").is_file():
             spec = json.loads((candidate / "spec.json").read_text())
             if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
@@ -244,8 +281,14 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             if crop.size != cut.size or cut.mode != "RGBA" or not cut.getchannel("A").getbbox():
                 raise ValueError("replacement cut must be RGBA in original crop coordinates")
         last = imports.show(db, bird["key"])
-        if last["kind"] == "replace" and last["record"]["candidate_sha256"] == digests:
+        if (
+            last["kind"] == "replace"
+            and last["record"]["candidate_sha256"] == digests
+            and recipe(old) == made_by
+        ):
             return {
+                "unchanged": f"r{before['cut_revision']:03d} already holds these exact files; "
+                "nothing filed, and these notes were not recorded",
                 "species": bird["key"],
                 "phase": bird["state"],
                 "operation": last["id"],
@@ -276,11 +319,14 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
                 "cut outside plate.py, recipe files kept beside it."
             )
             recrop["disclosures"] = [note] if note else []
+        elif made_with:
+            # The crop is the previous cut's, so the spec that made it still holds.
+            shutil.copyfile(made_with, folder / "spec.json")
         # Preserve inputs and edit disclosures alongside the new immutable production files.
-        for name in ("crop.png", "cut.png", "final.png", *RECIPE):
-            if (candidate / name).is_file():
-                shutil.copyfile(candidate / name, folder / name)
-        if any(sources.sha256(folder / name) != digest for name, digest in digests.items()):
+        copied = digests | made_by
+        for name in copied:
+            shutil.copyfile(candidate / name, folder / name)
+        if any(sources.sha256(folder / name) != digest for name, digest in copied.items()):
             raise ValueError("candidate changed while copying replacement inputs")
         command = prepare(root, workspace, folder)
         staged = folder / "shipped.webp"
