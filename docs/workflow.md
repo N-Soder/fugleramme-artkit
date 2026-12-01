@@ -63,14 +63,14 @@ a sample of the format.
 uv run fugart ui            # http://127.0.0.1:8090/
 ```
 
-One page per bird, with a step for each gate: source, scan, cut, upstream, bird box, final and
-PR. Each step shows the evidence for that gate: the plate and its licence record, the cut
+One page per bird, with a step for each gate: source, scan, crop, cut, upstream, bird box,
+final and PR. Each step shows the evidence for that gate: the plate and its licence record, the cut
 against the scan (hold Space to flip), the automatic checks and the retouching to disclose,
 a bird box you can drag, and the plate on the e-ink panel and web page.
 
 The step's decision sits at the top, under the step tabs: what needs your approval, the tick
-and button, or who approved it and when. Steps with a human gate (source approval, the bird
-box, final approval) are marked "Needs you" while they wait on you; the other steps say there
+and button, or who approved it and when. Steps with a human gate (source approval, the
+crop, the bird box, final approval) are marked "Needs you" while they wait on you; the other steps say there
 is nothing to approve there. Before a scan is fetched, the source record takes the full
 width, with its long fields (licence evidence, taxonomy, notes) below the short ones.
 
@@ -102,6 +102,16 @@ find the spot again. Only whole-number pairs that fall on the plate are read, an
 the final step. A pair that is part of a decimal or a longer list, such as a bird box, is
 left alone. The note itself is always kept as written; treat the mapped point as a place to
 start looking, and look at the spot on `crop.png` before using it in a polygon.
+
+On the final step, **Full screen** on the plate (or <kbd>F</kbd>) opens the scan over the whole
+window. Hold Space to see the cut-out at the same place and zoom, and let go for the scan again.
+Zoom with the buttons, `0` (fit), `1` (1:1) and `2` (2×), double-click to zoom in on a spot, drag
+to move around, and press Escape to close. Both images are the final review's own layers, so 1:1
+is the size the plate ships at.
+
+After a final approval the page opens the final step of the next bird in the batch that waits for
+one, with nothing ticked. When no other bird in the batch is waiting it opens the batch page,
+which lists what each bird stands at. A refused approval stays where it is.
 
 An agent can leave one line on a bird's current cut, the single biggest thing to notice:
 
@@ -243,13 +253,48 @@ Other block reasons are `source-unavailable`, `licensing-uncertainty` and
 `artwork-quality`. Blocking preserves the phase and prevents approval/fetch;
 unblocking records a resolution without granting approval.
 
+## Accept the crop
+
+```bash
+uv run fugart crop propose 'Hirundo neoxena' --box 450 2450 2050 3750 --seed 700 420 \
+  --notes 'Both birds and the whole branch; stops short of the caption'
+uv run fugart crop show 'Hirundo neoxena'
+```
+
+An agent proposes the crop: the box in scan pixels, the seed in working-crop pixels (the
+crop shrunk to 2400 px on its long side), and `--rotate` for a scan bound sideways, whose box
+is then in the upright scan's pixels. The Crop step of `fugart ui` shows the whole scan with the
+box and the seed to drag, the crop it gives and a 1:1 loupe. A person accepts there, under their
+name; no command accepts a crop. The page then opens the next bird of the batch waiting for one.
+
+The acceptance records the scan checksum, the source revision, the box, the turn and the seed. It
+goes stale when the source, its approval or the scan changes. It is refused if the scan or the
+proposal changed since the page was opened. A later proposal asks again and leaves the
+acceptance in force. Both kinds are rows in schema 4's operations journal.
+
+`cutout`, and a `replace` that changes the crop, refuse a box or turn nobody accepted. The seed
+is a start and may be changed. `cutout --manual` has no crop. A bird cut before any crop was
+accepted is not asked, and may be recut from the crop it has; another crop needs accepting. If
+the accepted crop is not the one the current cut was made from, the final review cannot be built
+or approved, and an earlier approval does not count, until the bird is recut.
+
+```bash
+uv run fugart crop start 'Hirundo neoxena' work/experiments/swallow/v001
+```
+
+This writes a candidate's `spec.json`, native `crop.png` and, if there is none, a `params.json`
+with the accepted seed, ready for `tools/recut.sh`. It keeps a spec's other settings and never
+overwrites another crop.
+
 ## Cut a downloaded scan
 
 Cutting, finishing and encoding are upstream's: `tools/platereview/plate.py`,
 `finish.py` and `tools/add_bird.py --dry-run`. This CLI only checks the inputs,
 runs them and records what they wrote. Write a spec as upstream's
 `tools/platereview/README.md` describes, with `scan` set to the absolute path
-of the bird's downloaded scan (`fugart source show` prints its path under the workspace):
+of the bird's downloaded scan (`fugart source show` prints its path under the workspace)
+and the accepted `box` and `rotate`. Without `--spec`, `cutout` makes the spec from the accepted
+crop and seed with `paper_min` 232:
 
 ```json
 {

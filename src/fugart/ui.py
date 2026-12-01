@@ -26,12 +26,12 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image
 
-from . import boxing, cutout, fetch, imports, review, sources, store, upstream
+from . import boxing, crops, cutout, fetch, imports, review, sources, store, upstream
 
 PAGE = Path(__file__).with_name("ui.html")
 ICON = Path(__file__).with_name("icon.png")
 # Gates in order; each phase says which gate the bird is waiting at.
-GATES = ("source", "scan", "cut", "upstream", "box", "final", "pr")
+GATES = ("source", "scan", "crop", "cut", "upstream", "box", "final", "pr")
 WAITING = {
     "missing": "source",
     "researching": "source",
@@ -301,8 +301,14 @@ def relative(workspace: Path, path: Path) -> str | None:
     return str(path.relative_to(workspace)) if path.is_relative_to(workspace) else None
 
 
-def gate_states(phase: str | None) -> dict:
-    waiting = WAITING.get(phase or "", "source")
+def waiting_at(db, key: str, phase: str | None) -> str:
+    """The gate a bird waits at. A fetched scan waits for its crop, then for its cut."""
+    if phase == "downloaded" and not crops.accepted(db, key):
+        return "crop"
+    return WAITING.get(phase or "", "source")
+
+
+def gate_states(waiting: str) -> dict:
     if waiting == "done":
         return dict.fromkeys(GATES, "done")
     at = GATES.index(waiting)
@@ -339,6 +345,11 @@ def bird(workspace: Path, key: str) -> dict:
         made = imports.show(db, key)
         box = boxing.show(db, key)
         built = reading.show(workspace, key)
+        crop = crops.show(db, workspace, key)
+        waiting = waiting_at(db, key, about["state"])
+    # Records alone decide a listing; here the scan's bytes were read too.
+    if about["state"] == "downloaded" and not crop["valid"]:
+        waiting = "crop"
     files = cut_files(workspace, current)
     qa = json.loads((workspace / files["qa.json"]).read_text()) if "qa.json" in files else None
     tone = (
@@ -368,10 +379,12 @@ def bird(workspace: Path, key: str) -> dict:
         "batch": about["batch"],
         "phase": phase,
         "blocked": about["blocked_reason"],
-        "gates": gate_states(phase),
+        "gates": gate_states(waiting),
         "events": about["events"][-30:],
         "source": source["current"],
         "scan": scan,
+        "crop": crop
+        | {"work": crops.WORK, "editable": bool(crop["scan"]) and phase in crops.PHASES},
         "cut": current
         and {
             "revision": current["revision"],
@@ -415,9 +428,14 @@ def overview(workspace: Path) -> dict:
             for row in db.execute("SELECT id FROM batches ORDER BY created_at DESC")
         ]
         root = Path(store.config(db)["upstream_path"])
+        waiting = {
+            m["key"]: waiting_at(db, m["key"], m["state"])
+            for batch in batches
+            for m in batch["members"]
+        }
     for batch in batches:
         for member in batch["members"]:
-            member["gates"] = gate_states(member["state"])
+            member["gates"] = gate_states(waiting[member["key"]])
             member["open_feedback"] = len(feedback(workspace, member["key"], open_only=True))
         batch["ready"] = bool(batch["members"]) and all(
             m["state"] in ("approved", "ready-pr", "submitted", "merged") for m in batch["members"]
@@ -428,6 +446,31 @@ def overview(workspace: Path) -> dict:
         "upstream": str(root),
         "batches": batches,
         "open_feedback": len(feedback(workspace, open_only=True)),
+    }
+
+
+def after_approval(workspace: Path, identifier: str, gate: str = "final") -> dict:
+    """Whether the bird's approval (or accepted crop) stands, and the next bird of its batch
+    waiting for one: in batch order from this bird, round to the start. A blocked bird cannot
+    be approved."""
+    if gate not in ("crop", "final"):
+        raise ValueError("only the crop and final steps lead to the next bird")
+    with store.connect(workspace, readonly=True) as db:
+        bird = store.show_species(db, identifier, reading := review.Reading(db))
+        members = store.show_batch(db, bird["batch"], reading)["members"] if bird["batch"] else []
+        stands = bool(crops.accepted(db, bird["key"])) if gate == "crop" else None
+        at_gate = {m["key"] for m in members if waiting_at(db, m["key"], m["state"]) == gate}
+    keys = [m["key"] for m in members]
+    at = keys.index(bird["key"]) + 1 if bird["key"] in keys else 0
+    waiting = [
+        m["key"]
+        for m in members[at:] + members[:at]
+        if m["key"] in at_gate and m["active"] and not m["blocked_reason"]
+    ]
+    return {
+        "approved": bird["state"] == "approved" if stands is None else stands,
+        "batch": bird["batch"],
+        "next": next((key for key in waiting if key != bird["key"]), None),
     }
 
 
@@ -481,6 +524,28 @@ def thumbnail(workspace: Path, target: Path, width: int) -> Path:
     return cache
 
 
+def full_scan(workspace: Path, identifier: str, turn: int) -> Path:
+    """The whole scan at its own pixels, upright, as a cached JPEG a browser can show. Any EXIF
+    turn is ignored, as plate.py ignores it."""
+    if turn != 0 and turn not in cutout.TURNS:
+        raise ValueError("turn must be 0, 90, 180 or 270")
+    with store.connect(workspace, readonly=True) as db:
+        _, scan = crops.scan_of(db, store.find_species(db, identifier)["key"])
+    path = fetch.scan_path(workspace, scan["path"])
+    cache = workspace / ".fugart/ui-cache" / f"scan-{scan['sha256'][:24]}-{turn}.jpg"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            im.info.pop("exif", None)
+            if turn:
+                im = im.transpose(cutout.TURNS[turn])
+            part = cache.with_suffix(f".{secrets.token_hex(4)}.part")
+            im.save(part, "JPEG", quality=92)
+            part.replace(cache)
+    return cache
+
+
 # --- server ---------------------------------------------------------------------------------
 
 
@@ -527,6 +592,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(overview(self.workspace))
             if url.path.startswith("/api/bird/"):
                 return self.reply(bird(self.workspace, url.path.removeprefix("/api/bird/")))
+            if url.path.startswith("/api/next/"):
+                key = url.path.removeprefix("/api/next/")
+                gate = query.get("gate", ["final"])[0]
+                return self.reply(after_approval(self.workspace, key, gate))
+            if url.path.startswith("/api/scan/"):
+                key = url.path.removeprefix("/api/scan/")
+                target = full_scan(self.workspace, key, int(query.get("turn", ["0"])[0]))
+                return self.send(200, target.read_bytes(), "image/jpeg", cache="v" in query)
             if url.path.startswith("/api/pr/"):
                 return self.reply(pull_request(self.workspace, url.path.removeprefix("/api/pr/")))
             if url.path == "/api/feedback":
@@ -570,6 +643,9 @@ def act(workspace: Path, path: str, data: dict):
             raise ValueError("tick that you checked the source, species and licence")
         notes = notes.strip() or APPROVAL_NOTES["source"]
         return sources.approve(workspace, key, int(data["revision"]), who, notes)
+    if path == "/api/crop/accept":
+        names = ("source_fingerprint", "scan_sha256", "proposal", "rotate", "box", "seed")
+        return crops.accept(workspace, key, {name: data.get(name) for name in names}, who)
     if path == "/api/box":
         box = [float(v) for v in data["box"]]
         method = f"human, drawn in fugart ui by {who}" if who else "fugart ui"

@@ -17,7 +17,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | Rule | Enforced by |
 | --- | --- |
 | 1. Keep the whole vignette | `qa.py` *lost*; full-size scan/cut flip in the review page |
-| 2. Box holds the whole printed image | `qa.py` *box*; the operator accepts every box on upstream `crop.html` before cutting |
+| 2. Box holds the whole printed image | `qa.py` *box*; the operator accepts every box on the Crop step of `fugart ui` before cutting; `cutout` and `replace` refuse any other |
 | 3. Never trace from a painted scene | Plate choice (rule 7); `vignette.py` has no trace mode |
 | 4. Retone the page, don't threshold | `vignette.py` is the only cutter; `qa.py` *lost* (pale wash) |
 | 5. Hold colour to the scan | `tone.py`; `qa.py` *colour* (ratio <= 1.08) |
@@ -270,6 +270,9 @@ white paper, where there is an outline to follow.
     Honeyeater cut saw the oval on blue and filed it. Hold it and show the person.
 
 ## How to recut with vignette.py
+
+`fugart crop start <species> <folder>` starts a candidate from the accepted crop: its
+`spec.json`, its `crop.png` and a `params.json` with the accepted seed.
 
 A candidate is a folder holding `crop.png` (from `plate.py crop`), `spec.json` (the approved
 scan, the box, `rotate` if any) and `params.json`:

@@ -6,7 +6,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import boxing, cutout, fetch, imports, sources, store, upstream
+from . import boxing, crops, cutout, fetch, imports, sources, store, upstream
 
 
 def fingerprint(value: dict) -> str:
@@ -133,6 +133,7 @@ def valid(
         return (
             bird["active"]
             and not bird["blocked_reason"]
+            and not crops.mismatch(db, workspace, bird["key"])
             and snapshot(db, workspace, bird, reading) == record["inputs"]
             and all(
                 sources.sha256(workspace / path) == digest
@@ -199,6 +200,8 @@ def build(workspace: Path, identifier: str) -> dict:
             or bird["state"] not in ("boxed", "approved")
         ):
             raise ValueError("review requires an active unblocked boxed bird")
+        if why := crops.mismatch(db, workspace, bird["key"]):
+            raise ValueError(why)
         before = snapshot(db, workspace, bird)
         root = Path(store.config(db)["upstream_path"])
         cut = workspace / f"work/cuts/{bird['key']}/r{before['cut_revision']:03d}"
@@ -284,6 +287,8 @@ def approve(workspace: Path, identifier: str, operation: int, reviewer: str, not
         row = latest(db, bird["key"])
         if not row or row["id"] != operation or row["state"] != "complete":
             raise ValueError("approval must name the latest complete review operation")
+        if why := crops.mismatch(db, workspace, bird["key"]):
+            raise ValueError(why)
         if not valid(db, workspace, bird, row["record"]):
             raise ValueError("stale review evidence; rebuild and review again")
         record = {

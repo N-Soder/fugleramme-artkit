@@ -9,6 +9,7 @@ from pathlib import Path
 from . import (
     boxing,
     checklist,
+    crops,
     cutout,
     fetch,
     imports,
@@ -128,10 +129,37 @@ def parser() -> argparse.ArgumentParser:
     fetch_scan = commands.add_parser("fetch", help="acquire a scan after human source approval")
     fetch_scan.add_argument("species")
     fetch_scan.add_argument("--json", action="store_true")
+    crop = commands.add_parser("crop", help="propose, show or start from the crop of a scan")
+    crop_commands = crop.add_subparsers(dest="crop_command", required=True)
+    crop_propose = crop_commands.add_parser(
+        "propose", help="propose a crop; a person accepts it in fugart ui"
+    )
+    crop_propose.add_argument("species")
+    crop_propose.add_argument(
+        "--box", type=int, nargs=4, required=True, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM")
+    )
+    crop_propose.add_argument(
+        "--seed", type=int, nargs=2, required=True, metavar=("X", "Y"), help="working-crop pixels"
+    )
+    crop_propose.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0)
+    crop_propose.add_argument("--notes", required=True)
+    crop_propose.add_argument("--by", default="agent")
+    crop_propose.add_argument("--json", action="store_true")
+    crop_show = crop_commands.add_parser("show", help="the proposed and accepted crop")
+    crop_show.add_argument("species")
+    crop_show.add_argument("--json", action="store_true")
+    crop_start = crop_commands.add_parser(
+        "start", help="write a candidate's spec.json, crop.png and first seed"
+    )
+    crop_start.add_argument("species")
+    crop_start.add_argument("folder", type=Path)
+    crop_start.add_argument("--json", action="store_true")
     cut = commands.add_parser("cutout", help="cut the approved scan with upstream's native tools")
     cut.add_argument("species")
-    how = cut.add_mutually_exclusive_group(required=True)
-    how.add_argument("--spec", type=Path, help="plate.py spec naming the approved scan")
+    how = cut.add_mutually_exclusive_group()
+    how.add_argument(
+        "--spec", type=Path, help="plate.py spec of the accepted crop (default: one made from it)"
+    )
     how.add_argument("--manual", type=Path, help="a hand-edited transparent export")
     cut.add_argument("--notes", default="", help="edit notes; required with --manual")
     cut.add_argument("--json", action="store_true")
@@ -215,6 +243,12 @@ def execute(args: argparse.Namespace):
         return store.migrate(workspace)
     if args.command == "fetch":
         return fetch.acquire(workspace, args.species)
+    if args.command == "crop" and args.crop_command == "propose":
+        return crops.propose(
+            workspace, args.species, args.box, args.seed, args.rotate, args.notes, args.by
+        )
+    if args.command == "crop" and args.crop_command == "start":
+        return crops.start(workspace, args.species, args.folder.resolve())
     if args.command == "cutout":
         return cutout.run(
             workspace,
@@ -266,6 +300,8 @@ def execute(args: argparse.Namespace):
     if args.command == "batch" and args.batch_command == "create":
         return store.create_batch(workspace, args.id, args.species)
     with store.connect(workspace, readonly=True) as db:
+        if args.command == "crop":
+            return crops.show(db, workspace, args.species)
         if args.command == "review":
             return review.show(db, workspace, args.species)
         if args.command == "status":

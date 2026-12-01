@@ -370,3 +370,44 @@ def test_viewer_points_agree_with_a_review_built_by_upstream(tmp_path):
         for colour, (x, y) in big.items():
             cx, cy = ui.to_crop(frame, *centre_of(shown, colour))
             assert abs(cx - x) <= 2 and abs(cy - y) <= 2, (colour, cx, cy)
+
+
+def batch_of(monkeypatch, **states):
+    """The bird's batch as after_approval reads it, without walking five birds to review."""
+    members = [
+        {
+            "key": key.replace("_", "-"),
+            "state": state,
+            "active": True,
+            "blocked_reason": "artwork-quality" if key == "e_blocked" else None,
+        }
+        for key, state in states.items()
+    ]
+    monkeypatch.setattr(
+        ui.store,
+        "show_species",
+        lambda db, key, reading: {"batch": "b1"} | next(m for m in members if m["key"] == key),
+    )
+    monkeypatch.setattr(ui.store, "show_batch", lambda db, batch, reading: {"members": members})
+
+
+def test_after_an_approval_the_next_waiting_bird_of_the_batch_comes_up(initialized, monkeypatch):
+    batch_of(monkeypatch, a="boxed", b="approved", c="cut", d="boxed", e_blocked="boxed")
+    # in batch order, past birds at an earlier step and blocked ones, round to the start
+    assert ui.after_approval(initialized, "b") == {"approved": True, "batch": "b1", "next": "d"}
+    assert ui.after_approval(initialized, "d")["next"] == "a"
+    # none other waiting: a stale approval reads as boxed, and never offers the bird itself
+    batch_of(monkeypatch, a="approved", b="boxed", c="cut")
+    assert ui.after_approval(initialized, "b") == {"approved": False, "batch": "b1", "next": None}
+
+
+def test_after_approval_tells_an_approval_that_stands_from_one_gone_stale(server):
+    workspace, _, base, token = server
+    built = review.build(workspace, "Welcome Swallow")
+    ask = base + "/api/next/hirundo-neoxena"
+    assert json.loads(call(ask)[1]) == {"approved": False, "batch": None, "next": None}
+    body = {"species": "hirundo-neoxena", "review": built["id"], "reviewer": "Reviewer"}
+    assert call(base + "/api/review/approve", body | {"confirm": True}, token)[0] == 200
+    assert json.loads(call(ask)[1])["approved"] is True
+    (workspace / built["record"]["folder"] / "preview/web.png").write_bytes(b"edited")
+    assert json.loads(call(ask)[1])["approved"] is False

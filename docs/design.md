@@ -46,6 +46,7 @@ framework, plugin system, job queue or ORM.
 - `src/fugart/upstream.py`: a small checkout adapter calling native helpers/tools.
 - `src/fugart/sources.py`: immutable evidence and explicit human source reviews.
 - `src/fugart/fetch.py`: approved scan acquisition and its recovery journal.
+- `src/fugart/crops.py`: proposed and accepted crops, and the gate cutting checks.
 - `src/fugart/cutout.py`: cut revisions, native-command logs and dry-run previews.
 - `tests/`: offline state and CLI tests, plus an explicit real-checkout smoke test.
 - `src/fugart/checklist.py`: dated GBIF checklists for any country.
@@ -105,7 +106,7 @@ Schema version is explicit; unknown versions fail.
 | `source_reviews` | One append-only human approval per source revision; reviewer, notes, UTC time and evidence fingerprint. Added in schema 2. |
 | `downloads`, `fetch_jobs` | Verified original scan/HTTP provenance per source revision, plus started/failed/verified/complete acquisition journal. Added in schema 2. |
 | `artifacts` | One row per file of a cut revision: bird, revision, kind (`spec`, `crop`, `cut`, `check`, `final`, `manual`, `preview`, `log`, `aux`), workspace path, SHA-256, source revision, upstream Git revision and the native argv that wrote it. Output, warnings, notes and disclosures are in the revision's hashed `log.json`. Added in schema 3. |
-| `operations` | Journal of native operations that write into the checkout: bird, kind (`import`, `box`, `replace`, `revalidate`, `review-build`, `quality-review`), state (`started`, `complete`, `failed`) and JSON holding the cut revision, image hash, source revision, upstream revision, expected plate path, dimensions and manifest entry, native argv/output and the observed outcome with result hashes. Boxing also retains the geometry preimage, native trimmed dimensions and saved entry. Added in schema 4. |
+| `operations` | Journal of native operations that write into the checkout: bird, kind (`import`, `box`, `replace`, `revalidate`, `review-build`, `quality-review`, `crop-propose`, `crop-accept`), state (`started`, `complete`, `failed`) and JSON holding the cut revision, image hash, source revision, upstream revision, expected plate path, dimensions and manifest entry, native argv/output and the observed outcome with result hashes. Boxing also retains the geometry preimage, native trimmed dimensions and saved entry. Added in schema 4. |
 | `quality-review` operations | Final quality gate in schema 4 operations, human name, UTC time, approval notes and full review-record fingerprint. Read-time validation invalidates stale approvals without erasing history. Source gate uses `source_reviews`. |
 
 Original scans and original metadata are retained. `manifest.json` carries the
