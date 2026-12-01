@@ -1,13 +1,17 @@
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 from PIL import Image
-from test_boxing import GEOMETRY, imported
-from test_imports import PLATE, reviewable
+from test_boxing import GEOMETRY, imported, save
+from test_cutout import cutout as cutout_cli
+from test_fetch import Response, png
+from test_imports import PLATE, bring_in, reviewable
 from test_review import boxed
+from test_sources import approve, record
 
-from fugart import boxing, cutout, fetch, imports, review, revisions, sources, store
+from fugart import boxing, cutout, fetch, imports, review, revisions, store
 
 assert imported and reviewable and boxed
 
@@ -359,34 +363,104 @@ def imports_cut(workspace):
         return imports.show(db, "Welcome Swallow")["record"]["cut"]
 
 
-def test_replace_succeeds_when_previous_cut_was_manual(candidate, monkeypatch):
-    workspace, root, folder = candidate
+@pytest.fixture
+def manual_boxed(source_workspace, monkeypatch):
+    """A bird cut by hand (`cutout --manual`), imported and boxed: no crop.png, no cut.png."""
+    workspace, path = source_workspace
+    record(workspace, path)
+    approve(workspace)
+    monkeypatch.setattr(fetch, "open_remote", lambda _: Response(png()))
+    scan = workspace / fetch.acquire(workspace, "Welcome Swallow")["path"]
+    export = workspace / "work/hand-cut.png"
+    Image.new("RGBA", (800, 700), (0, 0, 0, 255)).save(export)
+    cutout_cli(workspace, "--manual", str(export), "--notes", "Cut by hand")
+    bring_in(workspace)
+    with store.connect(workspace, readonly=True) as db:
+        root = Path(store.config(db)["upstream_path"])
+    monkeypatch.setattr(boxing, "measure", lambda *_: [800, 700])
+    monkeypatch.setattr(boxing, "launch", lambda *_: save(root) or {"returncode": 0})
+    boxing.run(workspace, "Welcome Swallow")
+
+    def prepare(root, workspace, folder):
+        shutil.copyfile(folder / "final.png", folder / "shipped.webp")
+        shutil.copyfile(folder / "final.png", folder / "preview.png")
+        return {"returncode": 0, "stdout": "prepared", "stderr": ""}
+
+    monkeypatch.setattr(revisions, "prepare", prepare)
+    folder = workspace / "work/experiments/swallow/v001"
+    folder.mkdir(parents=True)
+    # the stand-in plate.py crops by copying the scan, so this is its native crop
+    shutil.copyfile(scan, folder / "crop.png")
+    cut = Image.new("RGBA", (800, 700))
+    cut.paste((0, 0, 0, 255), (200, 100, 600, 500))
+    for name in ("cut.png", "final.png"):
+        cut.save(folder / name)
+    (folder / "spec.json").write_text(json.dumps({"scan": str(scan), "box": [0, 0, 800, 700]}))
+    return workspace, root, folder
+
+
+def test_replace_follows_a_manual_cut_and_says_the_box_was_not_projected(manual_boxed):
+    workspace, root, folder = manual_boxed
     old = workspace / "work/cuts/hirundo-neoxena/r001"
-    (old / "manual.png").write_bytes((old / "final.png").read_bytes())
-    (old / "crop.png").unlink()
-    (old / "cut.png").unlink()
+    assert not (old / "crop.png").exists() and not (old / "cut.png").exists()
+    result = replace(manual_boxed)
+    assert (result["cut_revision"], result["phase"]) == (2, "boxed")
+    assert (root / PLATE).read_bytes() == (folder / "final.png").read_bytes()
+    # the outline changed and nothing could be projected, so the old box is only a placeholder
+    assert result["geometry_entry"]["box"] == [0.1, 0.2, 0.8, 0.9]
+    made = workspace / "work/cuts/hirundo-neoxena/r002"
+    assert json.loads((made / "spec.json").read_text())["box"] == [0, 0, 800, 700]
+    assert (made / "crop.png").is_file()
     with store.connect(workspace) as db:
-        db.execute(
-            "DELETE FROM artifacts WHERE species_key='hirundo-neoxena' AND kind IN ('crop', 'cut')"
-        )
-        db.execute(
-            "UPDATE artifacts SET kind='manual', path='work/cuts/hirundo-neoxena/r001/manual.png' "
-            "WHERE species_key='hirundo-neoxena' AND kind='final'"
-        )
-        source = sources.current(db, "hirundo-neoxena")
-        scan_row = db.execute(
-            "SELECT record_json FROM downloads WHERE source_id=?", (source["id"],)
-        ).fetchone()
-        scan_file = fetch.scan_path(workspace, json.loads(scan_row[0])["path"])
-    (folder / "spec.json").write_text(json.dumps({"scan": str(scan_file), "box": [0, 0, 1, 1]}))
+        imports.accounted_changes(db, root)
+        current = cutout.show(db, workspace, "Welcome Swallow")["current"]
+        journal = imports.show(db, "Welcome Swallow")["record"]
+        events = [row["notes"] for row in db.execute("SELECT notes FROM events")]
+    assert current["intact"]
+    said = " ".join(current["disclosures"])
+    assert "carried over unchanged" in said and "reprojected" not in said
+    assert "not projected" in journal["box_method"] and journal["box_carried"]
+    assert any("carried over unchanged" in notes for notes in events)
+    assert not any("box projected" in notes for notes in events)
+    # the placeholder can be redrawn, and the review names how the box got there
+    boxing.propose(workspace, "Welcome Swallow", [0.25, 0.15, 0.75, 0.7], "Bird only")
 
-    def fake_crop(_root, _ws, spec):
-        shutil.copyfile(folder / "crop.png", spec.parent / "crop.png")
-        return {"returncode": 0, "stdout": "cropped", "stderr": ""}
 
-    monkeypatch.setattr(revisions, "native_crop", fake_crop)
+def test_a_projected_box_is_still_recorded_as_projected(candidate):
+    workspace, _root, _folder = candidate
+    replace(candidate)
+    with store.connect(workspace) as db:
+        journal = imports.show(db, "Welcome Swallow")["record"]
+        current = cutout.show(db, workspace, "Welcome Swallow")["current"]
+        events = [row["notes"] for row in db.execute("SELECT notes FROM events")]
+    assert journal["box_method"].startswith("reproject previous human box")
+    assert not journal["box_carried"]
+    assert any("Box reprojected" in line for line in current["disclosures"])
+    assert any("box projected from previous human box" in notes for notes in events)
 
-    replaced = replace(candidate)
-    assert replaced["cut_revision"] == 2
-    assert replaced["geometry_entry"]["box"] == [0.1, 0.2, 0.8, 0.9]
-    assert (root / PLATE).is_file()
+
+@pytest.mark.parametrize("fault", ["no spec", "other scan", "no box", "not the crop"])
+def test_replace_after_a_manual_cut_needs_a_crop_the_native_tool_reproduces(manual_boxed, fault):
+    workspace, root, folder = manual_boxed
+    before = (root / PLATE).read_bytes()
+    spec = json.loads((folder / "spec.json").read_text())
+    if fault == "no spec":
+        (folder / "spec.json").unlink()
+    elif fault == "other scan":
+        (folder / "spec.json").write_text(json.dumps(spec | {"scan": str(folder / "crop.png")}))
+    elif fault == "no box":
+        (folder / "spec.json").write_text(json.dumps({"scan": spec["scan"]}))
+    else:
+        Image.new("RGB", (800, 700), "black").save(folder / "crop.png")
+    match = {
+        "no spec": "manual export",
+        "other scan": "approved scan",
+        "no box": "scan box",
+        "not the crop": "native crop",
+    }[fault]
+    with pytest.raises(ValueError, match=match):
+        replace(manual_boxed)
+    assert (root / PLATE).read_bytes() == before
+    with store.connect(workspace) as db:
+        assert cutout.show(db, workspace, "Welcome Swallow")["revisions"] == [1]
+        assert not db.execute("SELECT 1 FROM operations WHERE kind='replace'").fetchone()

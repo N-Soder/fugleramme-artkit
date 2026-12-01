@@ -95,6 +95,24 @@ def crop_spec(cut: Path, scan: dict) -> Path | None:
     return None
 
 
+def scan_spec(candidate: Path, scan_file: Path) -> dict:
+    """The candidate's spec.json, which has to name the approved scan."""
+    spec = json.loads((candidate / "spec.json").read_text())
+    if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
+        raise ValueError(f"recrop spec scan must be the approved scan: {scan_file}")
+    return spec
+
+
+def scan_box(box) -> bool:
+    return (
+        isinstance(box, list)
+        and len(box) == 4
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)
+        and box[0] < box[2]
+        and box[1] < box[3]
+    )
+
+
 def recrop_plan(candidate: Path, made_with: Path | None, scan_file: Path) -> dict:
     """A wider or narrower crop is still the approved scan when plate.py can reproduce it.
 
@@ -103,23 +121,32 @@ def recrop_plan(candidate: Path, made_with: Path | None, scan_file: Path) -> dic
     """
     if not (candidate / "spec.json").is_file() or made_with is None:
         raise ValueError("replacement must retain the original approved scan crop pixels")
-    spec = json.loads((candidate / "spec.json").read_text())
+    spec = scan_spec(candidate, scan_file)
     previous = json.loads(made_with.read_text())
-    if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
-        raise ValueError(f"recrop spec scan must be the approved scan: {scan_file}")
     if spec.get("rotate") != previous.get("rotate"):
         raise ValueError("recrop must keep the previous cut's rotate")
     boxes = spec.get("box"), previous.get("box")
-    if not all(
-        isinstance(box, list)
-        and len(box) == 4
-        and all(isinstance(v, (int, float)) for v in box)
-        and box[0] < box[2]
-        and box[1] < box[3]
-        for box in boxes
-    ):
+    if not all(scan_box(box) for box in boxes):
         raise ValueError("recrop needs a scan box in its spec and in the previous cut's")
     return {"spec": spec, "frames": (boxes[1], boxes[0])}
+
+
+def first_crop_plan(candidate: Path, scan_file: Path) -> dict:
+    """The crop of a bird whose previous cut was a manual export, which has none.
+
+    There is no earlier crop to compare with, so the candidate's spec.json has to name the
+    approved scan and a box, and plate.py has to crop it to the candidate's pixels. A manual
+    export is in no crop's coordinates, so its bird box cannot follow (`frames` is None).
+    """
+    if not (candidate / "spec.json").is_file():
+        raise ValueError(
+            "the previous cut is a manual export with no crop: the candidate needs a "
+            "spec.json naming the approved scan and the box its crop.png was made with"
+        )
+    spec = scan_spec(candidate, scan_file)
+    if not scan_box(spec.get("box")):
+        raise ValueError("recrop needs a scan box in its spec")
+    return {"spec": spec, "frames": None}
 
 
 def project_box(old_cut: Path, new_cut: Path, box: list, frames=None) -> list:
@@ -220,7 +247,13 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
         db,
         bird["key"],
         "artwork-replaced",
-        f"Operation {row['id']}; box projected from previous human box; final sign-off pending",
+        f"Operation {row['id']}; "
+        + (
+            "box carried over unchanged from a manual cut, check or redraw it"
+            if record.get("box_carried")
+            else "box projected from previous human box"
+        )
+        + "; final sign-off pending",
     )
     return {
         "species": bird["key"],
@@ -267,16 +300,12 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         made_with = crop_spec(old, scan)
         recrop = None
         scan_file = fetch.scan_path(workspace, scan["path"])
-        if (old / "crop.png").is_file():
-            if not same_pixels(candidate / "crop.png", old / "crop.png"):
-                recrop = recrop_plan(candidate, made_with, scan_file)
-        elif (candidate / "spec.json").is_file():
-            spec = json.loads((candidate / "spec.json").read_text())
-            if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
-                raise ValueError(f"recrop spec scan must be the approved scan: {scan_file}")
-            recrop = {"spec": spec, "frames": None}
-        else:
-            raise ValueError("replacement must retain the original approved scan crop pixels")
+        # A manual export has neither crop.png nor cut.png; a cut by the tools has both.
+        manual = not (old / "crop.png").is_file() or not (old / "cut.png").is_file()
+        if manual:
+            recrop = first_crop_plan(candidate, scan_file)
+        elif not same_pixels(candidate / "crop.png", old / "crop.png"):
+            recrop = recrop_plan(candidate, made_with, scan_file)
         with Image.open(candidate / "crop.png") as crop, Image.open(candidate / "cut.png") as cut:
             if crop.size != cut.size or cut.mode != "RGBA" or not cut.getchannel("A").getbbox():
                 raise ValueError("replacement cut must be RGBA in original crop coordinates")
@@ -347,19 +376,33 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         from . import boxing
 
         trimmed = boxing.measure(root, workspace, str(staged))
-        if (old / "cut.png").is_file():
-            projected_box = project_box(
+        if manual:
+            # Nothing to project through: the old box is kept as a placeholder and said to be.
+            box = list(before["geometry_entry"]["box"])
+            box_method = (
+                "carried over unchanged from a manual cut, not projected: a placeholder "
+                "to check or redraw; pending final sign-off"
+            )
+            box_disclosure = (
+                "Previous cut was a manual export with no crop to project through: its bird "
+                "box is carried over unchanged and may not fit this cut. Check or redraw it "
+                "(fugart box) before sign-off."
+            )
+        else:
+            box = project_box(
                 old / "cut.png",
                 folder / "cut.png",
                 before["geometry_entry"]["box"],
                 recrop and recrop["frames"],
             )
-        else:
-            projected_box = list(before["geometry_entry"]["box"])
-        entry = {
-            "box": projected_box,
-            "cut": trimmed,
-        }
+            box_method = (
+                "reproject previous human box through unchanged source crop; agent checked; "
+                "pending final sign-off"
+            )
+            box_disclosure = (
+                "Box reprojected from previous human box; new quality sign-off pending."
+            )
+        entry = {"box": box, "cut": trimmed}
         geometry_after = geometry_before | {made["manifest_key"]: entry}
         shutil.copyfile(root / made["plate"], folder / "previous.webp")
         shutil.copyfile(root / geometry_path, folder / "previous-geometry.json")
@@ -378,7 +421,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
                     if recrop
                     else ["Deterministic manual scenery cleanup; original scan crop unchanged."]
                 ),
-                "Box reprojected from previous human box; new quality sign-off pending.",
+                box_disclosure,
             ],
             "commands": [*(recrop["commands"] if recrop else []), command],
             "candidate_sha256": digests,
@@ -422,7 +465,8 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             geometry_after=geometry_after,
             geometry_entry=entry,
             cut=trimmed,
-            box_method="reproject previous human box through unchanged source crop; agent checked; pending final sign-off",
+            box_method=box_method,
+            box_carried=manual,
             commands=[command],
             notes=notes.strip(),
         )
