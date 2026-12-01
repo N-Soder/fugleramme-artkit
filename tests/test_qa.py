@@ -283,3 +283,64 @@ def test_faint_twig_cut_away_on_a_browned_page_fails(art_python, tmp_path):
     result = art_python(tmp_path)
     assert result.returncode == 1, result.stdout
     assert not verdict(tmp_path)["lost"]["ok"], result.stdout
+
+
+def wash_plate(folder, protect, edge=False):
+    """A bird on a wash that fades into the page; the cut keeps it out to `protect`."""
+    crop = Image.new("RGB", (1400, 1200), PAGE)
+    draw = ImageDraw.Draw(crop)
+    for n in range(9):  # nine one-level steps, 40 px apart: no edge anywhere
+        inset = n * 40
+        draw.ellipse(
+            [100 + inset, 100 + inset, 1300 - inset, 1100 - inset],
+            fill=tuple(v - n for v in PAGE),
+        )
+    if edge:  # the same shape, but drawn on the plate
+        draw.ellipse([250, 200, 1150, 1000], fill=(205, 200, 160))
+    draw.ellipse([600, 500, 800, 700], fill=(90, 70, 50))
+    crop.save(folder / "crop.png")
+    alpha = Image.new("L", crop.size, 0)
+    ImageDraw.Draw(alpha).ellipse(
+        [225, 175, 1175, 1025] if protect else [575, 475, 825, 725], fill=255
+    )
+    rgba = crop.copy()
+    rgba.putalpha(alpha)
+    rgba.save(folder / "cut.png")
+    rgba.crop(alpha.getbbox()).save(folder / "final.png")
+    params = {"seeds": [[700, 600]]}
+    if protect:
+        params["protect"] = [protect]
+    (folder / "params.json").write_text(json.dumps(params))
+
+
+def oval():
+    from math import cos, pi, sin
+
+    turns = [2 * pi * n / 60 for n in range(60)]
+    return [[700 + 450 * cos(a), 600 + 400 * sin(a)] for a in turns]
+
+
+def test_a_protect_shape_that_makes_the_outline_fails(art_python, tmp_path):
+    wash_plate(tmp_path, oval())
+    assert art_python(tmp_path).returncode == 1
+    report = verdict(tmp_path)
+    assert not report["protect"]["ok"] and report["protect"]["longest_px"] > 3000
+    assert all(
+        v["ok"] for k, v in report.items() if isinstance(v, dict) and "ok" in v and k != "protect"
+    )
+    sheet = Image.open(tmp_path / "outline.jpg").convert("RGB")
+    red = sum(r > 180 and g < 70 and b < 70 for r, g, b in sheet.get_flattened_data())
+    assert red > 500
+
+
+def test_a_protect_shape_along_a_drawn_edge_passes(art_python, tmp_path):
+    wash_plate(tmp_path, oval(), edge=True)
+    art_python(tmp_path)
+    assert verdict(tmp_path)["protect"] == {"ok": True, "bare_px": 0, "longest_px": 0, "look": []}
+
+
+def test_without_protect_there_is_no_protect_check_but_still_a_sheet(art_python, tmp_path):
+    wash_plate(tmp_path, None)
+    art_python(tmp_path)
+    assert "protect" not in verdict(tmp_path)
+    assert (tmp_path / "outline.jpg").exists()

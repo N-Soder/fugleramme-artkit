@@ -31,14 +31,16 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 13. Painted over is lost too | `qa.py` *erased* and `erased.jpg` |
 | 14. Weak tone touching ink is drawing | `vignette.py` `reach`; `qa.py` *erased* foxing split |
 | 15. Pale washes inside a body are not paper | `protect` by hand; `qa.py` *erased* |
-| 16. Protect polygons sit inside an open edge | Spec review; `qa.py` *erased*; review page outline |
+| 16. Protect polygons sit inside an open edge | `qa.py` *protect*; `outline.jpg`; spec review |
 | 17. A wider outline brings back foxing | Old against new cut before showing; `qa.py` *lost* specks |
-| 18. Check at the size the maintainer sees | `erased.jpg` shipped column; agent's close-ups; review page |
+| 18. Check at the size the maintainer sees | `outline.jpg`; `erased.jpg` shipped column; agent's close-ups; review page |
 | 19. Circles say where, not everything | Agent's whole-plate pass after each review |
 | 20. A stroke clipped by the page edge is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
 | 21. Browning toward the gutter is page | `qa.py` page estimate follows a smooth gradient; *box*, *lost*, *erased* |
 | 22. Retoned sky is declared, and never over drawing | `qa.py` *sky*, `erased.jpg` and `disclosure.md`; operator's look at each outlined area |
 | 23. A pale bird is judged on the panel preview | Agent's look at `panel.png` before showing; review page |
+| 24. A wash with no edge is never outlined by hand | `qa.py` *protect*; the operator chooses before filing |
+| 25. A passing check is not a verdict | Agent's handover (`AGENTS.md`); review page |
 
 Also not optional:
 - Seeds are in **working-crop** px: `plate.py` shrinks a crop to 2400 px on its long side, so
@@ -167,7 +169,9 @@ white paper, where there is an outline to follow.
 16. **Protect polygons sit inside an open edge.** Inside a body, draw `protect` just outside
     the paint. Where a pale area meets open page, keep the polygon a few px inside the drawn
     edge: the halo follows a polygon that reaches into the page, and leaves a straight edge in
-    the outline (rule 10).
+    the outline (rule 10). `qa.py` *protect* fails where a polygon's edge sets the outline with
+    no drawn edge near it, and `outline.jpg` marks every such stretch in red. A short stretch
+    is listed under `look` without failing: look at it.
 
 17. **A wider outline brings back foxing.** Keeping more faint detail widens the outline and
     its halo, and specks that sat outside it now show. After any change that widens the
@@ -247,6 +251,23 @@ white paper, where there is an outline to follow.
     contrast on the pelican) and `qa.py` *colour* does not measure that, so say so in the PR
     (rule 8). Keep its script in the candidate folder, run `qa.py` on the new `final.png`,
     and look at the panel again.
+
+24. **A wash with no edge is never outlined by hand.** Some plates have a faint wash of sky
+    behind the birds that fades into the page. Rule 1 says keep painted background, but there
+    is no edge to cut along. On Gilbert's Honeyeater (perth-03) a `protect` oval kept the
+    middle of one: the halo followed the oval, the wash was cut off on the right, paper specks
+    inside it stayed, and the panel dithered it into a ragged cloud. Every check passed and it
+    was filed, because it looked subdued on paper. Keep such a wash only if all of it fits
+    with an edge of its own. Otherwise retone it and disclose it (rule 8), as merged
+    [#424](https://github.com/arnegiacomo/fugleramme/pull/424) did. Either way, show the person
+    both versions on blue, on paper and on the panel, and let them choose before filing.
+    The limits in *protect* were set on the cuts filed up to perth-03: the oval has 6,900 px of
+    bare edge in one piece, and the most on an approved plate is 1,900 (a white trunk on a
+    white page). Between those, nothing has been seen yet.
+
+25. **A passing check is not a verdict.** A rule broken in plain sight holds the plate, even
+    with every check passing and even if it looks subdued on paper. The agent that made the
+    Honeyeater cut saw the oval on blue and filed it. Hold it and show the person.
 
 ## How to recut with vignette.py
 

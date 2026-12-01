@@ -54,6 +54,7 @@ SHOWN = (
     "debug-mask.png",
     "lost.jpg",
     "erased.jpg",
+    "outline.jpg",
     "qa.json",
     "tone.json",
     "disclosure.md",
@@ -400,6 +401,8 @@ def bird(workspace: Path, key: str) -> dict:
             "box": geometry["box"],
             "cut": geometry["cut"],
             "method": box["record"].get("box_method", "human editor"),
+            "origin": boxing.origin(box["record"]),
+            "carried": bool(box["record"].get("box_carried")),
             "notes": box["record"].get("notes", ""),
             "can_edit": phase == "imported"
             or (phase in ("boxed", "approved") and made["record"].get("mode") == "replace"),
@@ -648,7 +651,9 @@ def act(workspace: Path, path: str, data: dict):
         method = f"human, drawn in fugart ui by {who}" if who else "fugart ui"
         if not who:
             raise ValueError("enter your name before saving a box")
-        return boxing.propose(workspace, key, box, notes or "Drawn in fugart ui", method)
+        return boxing.propose(
+            workspace, key, box, notes or "Drawn in fugart ui", method, drawn_by="human"
+        )
     if path == "/api/review/build":
         return review.build(workspace, key)
     if path == "/api/review/approve":

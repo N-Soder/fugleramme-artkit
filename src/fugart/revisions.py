@@ -25,6 +25,7 @@ RECIPE = (
     "erased.jpg",
     "edge-crops.png",
     "debug-spec.png",
+    "outline.jpg",
 )
 RECIPE_SUFFIXES = (".py", ".md")
 
@@ -253,7 +254,7 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
         + (
             "box carried over unchanged from a manual cut, check or redraw it"
             if record.get("box_carried")
-            else "box projected from previous human box"
+            else "box projected from the previous box"
         )
         + "; final sign-off pending",
     )
@@ -390,6 +391,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         if manual:
             # Nothing to project through: the old box is kept as a placeholder and said to be.
             box = list(before["geometry_entry"]["box"])
+            drawn_by = "unknown"  # nobody placed it on this plate, whoever drew it on the old one
             box_method = (
                 "carried over unchanged from a manual cut, not projected: a placeholder "
                 "to check or redraw; pending final sign-off"
@@ -406,13 +408,14 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
                 before["geometry_entry"]["box"],
                 recrop and recrop["frames"],
             )
-            box_method = (
-                "reproject previous human box through unchanged source crop; agent checked; "
-                "pending final sign-off"
-            )
-            box_disclosure = (
-                "Box reprojected from previous human box; new quality sign-off pending."
-            )
+            drawn_by = boxing.origin(boxing.show(db, bird["key"])["record"])
+            previous_box = {
+                "human": "a human-drawn box",
+                "agent": "an agent-proposed box",
+                "unknown": "a box of unknown origin",
+            }[drawn_by]
+            box_method = f"reprojected from {previous_box}; human sign-off pending"
+            box_disclosure = f"Box reprojected from {previous_box}; new quality sign-off pending."
         entry = {"box": box, "cut": trimmed}
         geometry_after = geometry_before | {made["manifest_key"]: entry}
         shutil.copyfile(root / made["plate"], folder / "previous.webp")
@@ -478,6 +481,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             cut=trimmed,
             box_method=box_method,
             box_carried=manual,
+            box_origin=drawn_by,
             commands=[command],
             notes=notes.strip(),
         )

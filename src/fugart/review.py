@@ -104,6 +104,8 @@ def snapshot(
         raise ValueError("imported artwork or saved box changed")
     # This also rejects unrelated unjournaled edits before generating new evidence.
     revision = reading.revision(root) if reading else accounted_revision(db, root)
+    # Only where the journal has it: adding it to older boxes would make their reviews stale.
+    drawn_by = {"box_origin": box["box_origin"]} if "box_origin" in box else {}
     return {
         "upstream_revision": revision,
         "source_fingerprint": source["fingerprint"],
@@ -116,6 +118,7 @@ def snapshot(
         "manifest_entry": entry,
         "geometry_entry": geometry,
         "box_method": box.get("box_method", "human editor"),
+        **drawn_by,
     }
 
 

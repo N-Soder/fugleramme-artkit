@@ -26,6 +26,10 @@ the command you are about to run.
 - **Before writing a cut spec, recutting or showing anyone a cut, read
   [CUTTING.md](CUTTING.md).** It holds the rules upstream's maintainer taught in review.
   When a review teaches a new rule, add it there and, where possible, to `tools/qa.py`.
+- **Hold what you can see is wrong.** "QA passed" is not a verdict. If a cut breaks a rule in
+  `CUTTING.md`, or two rules pull apart, do not file it: show the person the choices first. In
+  the handover list every hand-drawn `protect`, `drop` and `sky` area and any panel defect,
+  and check each sentence of a PR draft against the cut.
 - **No state shortcuts.** There is no command to set a phase or bypass a gate, and none
   should be added. Do not edit `.fugart/state.sqlite3` by hand.
 - **Local state is precious.** `.fugart/` and `work/` hold the only copy of approvals,
@@ -39,7 +43,8 @@ the command you are about to run.
    `work/research/`, then `fugart source record`. Stop and ask the person to approve.
 3. After approval: `fugart fetch`, then `fugart crop propose`, and stop and ask the person to
    accept the crop in `fugart ui`. Then cut (`fugart cutout`, or `fugart crop start` and
-   `tools/recut.sh`, then `fugart replace`). Look at full-size close-ups yourself before showing anyone.
+   `tools/recut.sh`, then `fugart replace`). Look at `outline.jpg` and full-size close-ups
+   yourself before showing anyone.
 4. `fugart import`, propose a box with `fugart box --propose` if asked, `fugart review build`.
 5. Leave a one-line note per bird on what to look at first (`fugart note SPECIES --text "..."`),
    then point the person at `fugart ui` for the final decision.

@@ -186,6 +186,7 @@ def test_agent_box_is_explicitly_proposed_and_still_needs_quality_signoff(import
     # every line of geometry.json in the PR diff
     assert (root / GEOMETRY).read_text() == json.dumps({KEY: BOX}, indent=1, sort_keys=True) + "\n"
     assert journal(workspace)["record"]["box_method"] == "agent-proposed; human sign-off pending"
+    assert journal(workspace)["record"]["box_origin"] == "agent"
     assert phase(workspace) == "boxed"
 
 
@@ -195,3 +196,24 @@ def test_agent_box_rejects_invalid_coordinates_before_writes(imported, values):
     with pytest.raises(ValueError, match="box"):
         boxing.propose(workspace, "Welcome Swallow", values, "check")
     assert not (root / GEOMETRY).exists()
+
+
+@pytest.mark.parametrize(
+    "record, expected",
+    [
+        ({}, "human"),
+        ({"box_method": "human, drawn in fugart ui by Sam the agent"}, "human"),
+        ({"box_method": "agent-proposed; human sign-off pending"}, "agent"),
+        (
+            {
+                "box_method": "reproject previous human box through unchanged source crop; "
+                "agent checked; pending final sign-off"
+            },
+            "unknown",
+        ),
+        ({"box_method": "reprojected previous bird box; human sign-off pending"}, "unknown"),
+        ({"box_method": "human, drawn in fugart ui by Sam", "box_origin": "agent"}, "agent"),
+    ],
+)
+def test_box_origin_is_a_field_and_never_searched_for_in_the_label(record, expected):
+    assert boxing.origin(record) == expected

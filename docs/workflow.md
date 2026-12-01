@@ -477,7 +477,7 @@ the approved scan and a box that `plate.py` crops to the same pixels, with the p
 cut's `rotate`.
 Replacement creates an immutable cut revision, prepares the WebP with native
 helpers, backs up the previous asset and geometry, and journals the intended
-writes before updating the existing filename. It projects the previous human
+writes before updating the existing filename. It projects the previous
 bird box through the original crop coordinates and retains that method in the
 review evidence. Old quality approvals become stale. A retry reconciles the
 pending replacement, refusing conflicting edits instead of creating another cut.
