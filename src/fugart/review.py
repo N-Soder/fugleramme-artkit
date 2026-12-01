@@ -13,7 +13,57 @@ def fingerprint(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def snapshot(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
+class Reading:
+    """What one read-only answer has seen, so a page with many birds reads the checkout once.
+
+    Made for a single request on a single connection and dropped with it; nothing is kept
+    between requests or shared between threads. It starts over when the database changes
+    under it. Gates (`build`, `approve`) take no reading and check everything themselves.
+    """
+
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+        self.seen = None
+        self.checkout: tuple[str | None, ValueError | None] | None = None
+        self.shown: dict[str, dict | None] = {}
+
+    def refresh(self) -> None:
+        # data_version moves when another connection commits, total_changes on our own writes.
+        now = self.db.execute("PRAGMA data_version").fetchone()[0], self.db.total_changes
+        if now != self.seen:
+            self.seen, self.checkout, self.shown = now, None, {}
+
+    def revision(self, root: Path) -> str:
+        """HEAD of a checkout whose changes are all accounted for, or why they are not."""
+        self.refresh()
+        if self.checkout is None:
+            try:
+                self.checkout = accounted_revision(self.db, root), None
+            except ValueError as error:
+                self.checkout = None, error
+        revision, error = self.checkout
+        if error:
+            raise ValueError(str(error)) from error
+        return revision
+
+    def show(self, workspace: Path, key: str) -> dict | None:
+        self.refresh()
+        # If the database changes meanwhile, refresh has replaced this dict: the answer is
+        # returned once and not kept.
+        shown = self.shown
+        if key not in shown:
+            shown[key] = show(self.db, workspace, key, self)
+        return shown[key]
+
+
+def accounted_revision(db: sqlite3.Connection, root: Path) -> str:
+    imports.accounted_changes(db, root)
+    return upstream.run(["git", "rev-parse", "HEAD"], root)
+
+
+def snapshot(
+    db: sqlite3.Connection, workspace: Path, bird: dict, reading: Reading | None = None
+) -> dict:
     root = Path(store.config(db)["upstream_path"])
     imported = imports.show(db, bird["key"])
     boxed = boxing.show(db, bird["key"])
@@ -53,9 +103,9 @@ def snapshot(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
     ):
         raise ValueError("imported artwork or saved box changed")
     # This also rejects unrelated unjournaled edits before generating new evidence.
-    imports.accounted_changes(db, root)
+    revision = reading.revision(root) if reading else accounted_revision(db, root)
     return {
-        "upstream_revision": upstream.run(["git", "rev-parse", "HEAD"], root),
+        "upstream_revision": revision,
         "source_fingerprint": source["fingerprint"],
         "source_approval": source["approval"],
         "cut_revision": cut["revision"],
@@ -69,12 +119,18 @@ def snapshot(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
     }
 
 
-def valid(db: sqlite3.Connection, workspace: Path, bird: dict, record: dict) -> bool:
+def valid(
+    db: sqlite3.Connection,
+    workspace: Path,
+    bird: dict,
+    record: dict,
+    reading: Reading | None = None,
+) -> bool:
     try:
         return (
             bird["active"]
             and not bird["blocked_reason"]
-            and snapshot(db, workspace, bird) == record["inputs"]
+            and snapshot(db, workspace, bird, reading) == record["inputs"]
             and all(
                 sources.sha256(workspace / path) == digest
                 for path, digest in record["files"].items()
@@ -87,24 +143,27 @@ def valid(db: sqlite3.Connection, workspace: Path, bird: dict, record: dict) -> 
 def latest(db: sqlite3.Connection, key: str):
     if int(store.config(db)["schema_version"]) < 4:
         return None
+    # Reviews of a withdrawn import are history, not this bird's review.
     row = db.execute(
-        "SELECT * FROM operations WHERE species_key=? AND kind='review-build' ORDER BY id DESC LIMIT 1",
-        (key,),
+        "SELECT * FROM operations WHERE species_key=? AND kind='review-build' AND id>? "
+        "ORDER BY id DESC LIMIT 1",
+        (key, imports.withdrawn(db, key)),
     ).fetchone()
     return row and dict(row) | {"record": json.loads(row["record_json"])}
 
 
-def show(db: sqlite3.Connection, workspace: Path, identifier: str):
+def show(db: sqlite3.Connection, workspace: Path, identifier: str, reading: Reading | None = None):
     bird = store.find_species(db, identifier)
     row = latest(db, bird["key"])
     if not row:
         return None
     approval = db.execute(
-        "SELECT record_json FROM operations WHERE species_key=? AND kind='quality-review' AND state='complete' ORDER BY id DESC LIMIT 1",
-        (bird["key"],),
+        "SELECT record_json FROM operations WHERE species_key=? AND kind='quality-review' "
+        "AND state='complete' AND id>? ORDER BY id DESC LIMIT 1",
+        (bird["key"], imports.withdrawn(db, bird["key"])),
     ).fetchone()
     approval = json.loads(approval[0]) if approval else None
-    intact = row["state"] == "complete" and valid(db, workspace, bird, row["record"])
+    intact = row["state"] == "complete" and valid(db, workspace, bird, row["record"], reading)
     return row | {
         "valid": bool(intact),
         "approval": approval,
@@ -117,11 +176,11 @@ def show(db: sqlite3.Connection, workspace: Path, identifier: str):
     }
 
 
-def effective(db: sqlite3.Connection, bird: dict) -> dict:
+def effective(db: sqlite3.Connection, bird: dict, reading: Reading) -> dict:
     """An old approval remains audit history, but cannot present as current approval."""
     if bird["state"] == "approved":
         database = db.execute("PRAGMA database_list").fetchone()[2]
-        current = show(db, Path(database).parent.parent, bird["key"])
+        current = reading.show(Path(database).parent.parent, bird["key"])
         if not current or not current["approved"]:
             return bird | {"state": "boxed"}
     return bird

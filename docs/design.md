@@ -263,7 +263,10 @@ Final review reuses schema 4's operations journal instead of adding the proposed
 reviews table: the existing append-only rows retain identity, time and evidence.
 Completed build rows are not edited. Approvals are separate `quality-review`
 rows. A fresh build requires fresh approval. Reads report a stale stored
-`approved` phase as `boxed`; history and the stored phase remain unchanged. Future
+`approved` phase as `boxed`; history and the stored phase remain unchanged. One read of
+the page or a listing checks the checkout once for all its birds, and each bird's own
+files for each bird; nothing it learns is kept for the next read, and commands that
+write or approve check everything themselves. Future
 PR gates must validate current evidence rather than the raw species state.
 Manual cut comparisons remain unsupported without matching crop/cut inputs.
 

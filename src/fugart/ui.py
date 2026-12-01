@@ -4,6 +4,7 @@ Every action calls the same function as the CLI command it stands for, so the UI
 second path round the checks. Approvals made here are human decisions, recorded under the
 reviewer name typed in the page. "Needs work" notes go to `work/feedback.jsonl`, which
 `fugart feedback` lists for whoever (or whichever agent) picks the work up.
+One-line agent notes on a cut go the other way, through `work/notes.jsonl` (`fugart note`).
 
 The server binds to 127.0.0.1 only, refuses other Host headers (DNS rebinding), and every
 POST must carry the per-launch token embedded in the page.
@@ -14,6 +15,7 @@ import json
 import mimetypes
 import secrets
 import threading
+import unicodedata
 import webbrowser
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +27,7 @@ from PIL import Image
 from . import boxing, cutout, fetch, imports, review, sources, store, upstream
 
 PAGE = Path(__file__).with_name("ui.html")
+ICON = Path(__file__).with_name("icon.png")
 # Gates in order; each phase says which gate the bird is waiting at.
 GATES = ("source", "scan", "cut", "upstream", "box", "final", "pr")
 WAITING = {
@@ -57,12 +60,33 @@ SHOWN = (
 # same size and line up pixel for pixel, so the page can wipe and sample between them.
 REVIEW_LAYERS = ("cut.png", "plate.png", "scan.png", "flags.jpg")
 THUMB = (400, 900, 1600, 2400)
+# An agent note is one line on the page.
+NOTE_LIMIT = 120
 # What an approval click attests, recorded as its notes when the reviewer leaves them blank.
 # The CLI still asks for --notes; only the page fills these in.
 APPROVAL_NOTES = {
     "source": "Approved in fugart ui: reviewed plate, species and licence evidence",
     "review": "Approved in fugart ui: reviewed comparison and web/panel previews",
 }
+
+
+# --- append-only logs in work/ ---------------------------------------------------------------
+
+
+def read_entries(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open() as lines:
+        return [json.loads(line) for line in lines if line.strip()]
+
+
+def append_entry(path: Path, entry: dict) -> dict:
+    """Add one line. The caller holds the mutation lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"id": secrets.token_hex(4), "at": datetime.now(UTC).isoformat()} | entry
+    with path.open("a") as out:
+        out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
 
 
 # --- feedback queue -------------------------------------------------------------------------
@@ -74,17 +98,12 @@ def feedback_path(workspace: Path) -> Path:
 
 def feedback(workspace: Path, key: str | None = None, *, open_only: bool = False) -> list[dict]:
     """Notes in the order they were left, each with its resolution if it has one."""
-    path = feedback_path(workspace)
     notes, resolved = {}, {}
-    if path.exists():
-        for line in path.read_text().splitlines():
-            if not line.strip():
-                continue
-            entry = json.loads(line)
-            if entry.get("resolves"):
-                resolved[entry["resolves"]] = entry
-            else:
-                notes[entry["id"]] = entry
+    for entry in read_entries(feedback_path(workspace)):
+        if entry.get("resolves"):
+            resolved[entry["resolves"]] = entry
+        else:
+            notes[entry["id"]] = entry
     out = []
     for entry in notes.values():
         entry = entry | {"resolution": resolved.get(entry["id"])}
@@ -97,12 +116,8 @@ def feedback(workspace: Path, key: str | None = None, *, open_only: bool = False
 
 
 def append_feedback(workspace: Path, entry: dict) -> dict:
-    path = feedback_path(workspace)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    entry = {"id": secrets.token_hex(4), "at": datetime.now(UTC).isoformat()} | entry
-    with store.mutation_lock(workspace), path.open("a") as out:
-        out.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return entry
+    with store.mutation_lock(workspace):
+        return append_entry(feedback_path(workspace), entry)
 
 
 def leave_feedback(workspace: Path, key: str, gate: str, notes: str, by: str) -> dict:
@@ -121,6 +136,70 @@ def resolve_feedback(workspace: Path, note: str, notes: str, by: str) -> dict:
     if note not in {entry["id"] for entry in feedback(workspace, open_only=True)}:
         raise ValueError(f"no open feedback {note}")
     return append_feedback(workspace, {"resolves": note, "notes": notes.strip(), "by": by})
+
+
+# --- agent notes ----------------------------------------------------------------------------
+
+
+def notes_path(workspace: Path) -> Path:
+    return workspace / "work/notes.jsonl"
+
+
+def current_cut(db, workspace: Path, key: str) -> dict | None:
+    """The latest cut revision. One from an earlier source revision is history, not this
+    bird's cut."""
+    cuts = cutout.show(db, workspace, key)
+    current = cuts and cuts["current"]
+    return current if current and not current["superseded"] else None
+
+
+def note_on(workspace: Path, key: str, revision: int) -> dict | None:
+    """The note last left on exactly this cut revision, unless it was cleared since."""
+    note = None
+    for entry in read_entries(notes_path(workspace)):
+        if (entry["species"], entry["cut_revision"]) == (key, revision):
+            note = None if entry.get("cleared") else entry
+    return note
+
+
+def show_note(workspace: Path, identifier: str) -> dict | None:
+    with store.connect(workspace, readonly=True) as db:
+        key = store.find_species(db, identifier)["key"]
+        cut = current_cut(db, workspace, key)
+    return note_on(workspace, key, cut["revision"]) if cut else None
+
+
+def one_line(value: str, what: str) -> str:
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in value):
+        raise ValueError(f"{what} must be one line, without control characters")
+    value = value.strip()
+    if not value:
+        raise ValueError(f"{what} is empty")
+    if len(value) > NOTE_LIMIT:
+        raise ValueError(f"{what} is {len(value)} characters; the limit is {NOTE_LIMIT}")
+    return value
+
+
+def leave_note(workspace: Path, identifier: str, text: str | None, by: str = "agent") -> dict:
+    """Set the note on the bird's current cut, or clear it when `text` is None. It is only a
+    line in work/notes.jsonl: the state database is read, never written."""
+    by = one_line(by, "the name")
+    if text is not None:
+        text = one_line(text, "the note")
+    with store.mutation_lock(workspace):
+        with store.connect(workspace, readonly=True) as db:
+            key = store.find_species(db, identifier)["key"]
+            cut = current_cut(db, workspace, key)
+        if not cut:
+            raise ValueError(f"{key} has no current cut to note")
+        entry = {"species": key, "cut_revision": cut["revision"], "by": by}
+        if text is not None:
+            entry["text"] = text
+        elif note_on(workspace, key, cut["revision"]):
+            entry["cleared"] = True
+        else:
+            raise ValueError(f"{key} has no note on its current cut to clear")
+        return append_entry(notes_path(workspace), entry)
 
 
 # --- state for the page ---------------------------------------------------------------------
@@ -160,16 +239,15 @@ def cut_files(workspace: Path, current: dict | None) -> dict:
 
 def bird(workspace: Path, key: str) -> dict:
     with store.connect(workspace, readonly=True) as db:
-        about = store.show_species(db, key)
+        reading = review.Reading(db)
+        about = store.show_species(db, key, reading)
         key = about["key"]
         root = Path(store.config(db)["upstream_path"])
         source = sources.show(db, key)
-        cuts = cutout.show(db, workspace, key) or {"current": None, "revisions": []}
+        current = current_cut(db, workspace, key)
         made = imports.show(db, key)
         box = boxing.show(db, key)
-        built = review.show(db, workspace, key)
-    # A cut from an earlier source revision is history, not this bird's cut.
-    current = cuts["current"] if cuts["current"] and not cuts["current"]["superseded"] else None
+        built = reading.show(workspace, key)
     files = cut_files(workspace, current)
     qa = json.loads((workspace / files["qa.json"]).read_text()) if "qa.json" in files else None
     tone = (
@@ -211,6 +289,7 @@ def bird(workspace: Path, key: str) -> dict:
             "qa": qa,
             "tone": tone,
             "disclosure": disclosure,
+            "note": note_on(workspace, key, current["revision"]),
         },
         "plate": plate and bool((root / plate).is_file()) and plate,
         "box": geometry
@@ -236,9 +315,10 @@ def bird(workspace: Path, key: str) -> dict:
 
 def overview(workspace: Path) -> dict:
     with store.connect(workspace, readonly=True) as db:
-        status = store.status(db)
+        reading = review.Reading(db)
+        status = store.status(db, reading)
         batches = [
-            store.show_batch(db, row[0])
+            store.show_batch(db, row[0], reading)
             for row in db.execute("SELECT id FROM batches ORDER BY created_at DESC")
         ]
         root = Path(store.config(db)["upstream_path"])
@@ -348,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/":
                 page = PAGE.read_text().replace("__TOKEN__", self.token)
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
+            if url.path == "/icon.png":
+                return self.send(200, ICON.read_bytes(), "image/png", cache=True)
             if url.path == "/api/overview":
                 return self.reply(overview(self.workspace))
             if url.path.startswith("/api/bird/"):

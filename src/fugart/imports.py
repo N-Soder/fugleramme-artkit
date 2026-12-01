@@ -25,15 +25,33 @@ def head_json(root: Path, path: str) -> dict:
     return json.loads(upstream.run(["git", "show", f"HEAD:{path}"], root))
 
 
+def withdrawn(db: sqlite3.Connection, key: str) -> int:
+    """The last completed withdrawal of this bird; its earlier journals are history."""
+    row = db.execute(
+        "SELECT MAX(id) FROM operations WHERE species_key=? AND kind='withdraw' AND state='complete'",
+        (key,),
+    ).fetchone()
+    return row[0] or 0
+
+
 def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
     """Verify whole files against HEAD plus completed journal entries, never just paths."""
     if db.execute("SELECT 1 FROM operations WHERE kind='replace' AND state='started'").fetchone():
         raise ValueError("pending replacement must be reconciled first")
+    if db.execute("SELECT 1 FROM operations WHERE kind='withdraw' AND state='started'").fetchone():
+        raise ValueError("pending withdrawal must be reconciled first; rerun fugart withdraw")
     changed = upstream.changed_paths(root)
     if not changed:
         return {}
     expected = {}
     hashes = {}
+
+    def entries_of(path: str) -> dict:
+        # Read from HEAD once, the first time a journal names the file.
+        if path not in expected:
+            expected[path] = head_json(root, path)
+        return expected[path]
+
     for row in db.execute(
         "SELECT kind, record_json FROM operations WHERE state='complete' ORDER BY id"
     ):
@@ -43,23 +61,32 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
             path, key, entry = made["manifest"], made["manifest_key"], made["manifest_entry"]
         elif row["kind"] == "box":
             path, key, entry = made["geometry"], made["geometry_key"], made["geometry_entry"]
+        elif row["kind"] == "withdraw":
+            # A withdrawal takes the bird's plate out and puts its entries back as they were.
+            hashes.pop(made["plate"], None)
+            for restored in made["restores"]:
+                entries = entries_of(restored["path"])
+                if restored["entry"] is None:
+                    entries.pop(restored["key"], None)
+                else:
+                    entries[restored["key"]] = restored["entry"]
+            continue
         else:
             continue
-        expected.setdefault(path, head_json(root, path))[key] = entry
+        entries_of(path)[key] = entry
         if row["kind"] == "replace":
-            path = made["geometry"]
-            expected.setdefault(path, head_json(root, path))[made["geometry_key"]] = made[
-                "geometry_entry"
-            ]
+            entries_of(made["geometry"])[made["geometry_key"]] = made["geometry_entry"]
     try:
         for path, digest in hashes.items():
             if sources.sha256(root / path) != digest:
                 raise ValueError(f"journaled plate changed: {path}")
         for path, entries in expected.items():
+            if not entries and path not in changed and not (root / path).exists():
+                continue  # a file a withdrawal removed again, absent at HEAD too
             if json.loads((root / path).read_text()) != entries:
                 raise ValueError(f"unaccounted entries in {path}")
-        if set(changed) - (hashes.keys() | expected.keys()):
-            raise ValueError("paths outside completed journals")
+        if extra := sorted(set(changed) - (hashes.keys() | expected.keys())):
+            raise ValueError(f"paths outside completed journals: {', '.join(extra)}")
         return {path: sources.sha256(root / path) for path in changed}
     except (OSError, ValueError, TypeError) as error:
         raise ValueError(
@@ -83,7 +110,9 @@ def plan(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
     image = files.get("final") or files["manual"]
     log = json.loads((workspace / files["log"]["path"]).read_text())
     head = upstream.run(["git", "rev-parse", "HEAD"], root)
-    if head != log["upstream"]["revision"]:
+    # A replacement cut was never filed by a dry run; like a moved HEAD, it needs a fresh one.
+    dry_run = log["commands"] and DESTINATION.search(log["commands"][-1]["stdout"])
+    if head != log["upstream"]["revision"] or not dry_run:
         validation = db.execute(
             "SELECT record_json FROM operations WHERE species_key=? AND kind='revalidate' AND state='complete' ORDER BY id DESC LIMIT 1",
             (bird["key"],),
@@ -105,7 +134,8 @@ def plan(db: sqlite3.Connection, workspace: Path, bird: dict) -> dict:
             )
         ):
             raise ValueError(
-                "upstream has moved since this cut's dry run; run revalidate (or recut) first"
+                "upstream has moved since this cut's dry run, or the cut has no dry run of its "
+                "own (a replacement cut); run revalidate (or recut) first"
             )
         log = validation
     baseline = accounted_changes(db, root)
@@ -250,8 +280,10 @@ def run(workspace: Path, identifier: str) -> dict:
 def show(db: sqlite3.Connection, identifier: str) -> dict | None:
     if int(store.config(db)["schema_version"]) < 4:
         return None
+    key = store.find_species(db, identifier)["key"]
     row = db.execute(
-        "SELECT * FROM operations WHERE species_key=? AND kind IN ('import','replace') ORDER BY id DESC LIMIT 1",
-        (store.find_species(db, identifier)["key"],),
+        "SELECT * FROM operations WHERE species_key=? AND kind IN ('import','replace') AND id>? "
+        "ORDER BY id DESC LIMIT 1",
+        (key, withdrawn(db, key)),
     ).fetchone()
     return row and dict(row) | {"record": json.loads(row["record_json"])}

@@ -22,6 +22,7 @@ corners are rounded `round` times), drop
 (polygons removed outright: caption, signatures), fade ([polygon, px] as in plate.py),
 tailoff (a stroke clipped by the scan's trimmed page edge, thinned out along its own
 brush texture: see `tailoff` below),
+sky (painted sky retoned on purpose: ignored here, read by qa.py),
 enclosed pockets always kept and page-toned (PR #322),
 t0/t1 (matte thresholds), reach (px from ink within which faint tone joined to it is
 kept), tol (final background tolerance), sigma, margin, close.
