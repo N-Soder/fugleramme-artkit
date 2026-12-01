@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import cutout, fetch, imports, review, sources, store, upstream
+from . import crops, cutout, fetch, imports, review, sources, store, upstream
 
 # How a candidate was made, kept beside it: its parameters and reports. Any script or
 # Markdown notes at the top of the folder count too, whatever they are called.
@@ -315,6 +315,8 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             recrop = first_crop_plan(candidate, scan_file)
         elif not same_pixels(candidate / "crop.png", old / "crop.png"):
             recrop = recrop_plan(candidate, made_with, scan_file)
+        if recrop:
+            crops.require(db, workspace, bird["key"], recrop["spec"])
         with Image.open(candidate / "crop.png") as crop, Image.open(candidate / "cut.png") as cut:
             if crop.size != cut.size or cut.mode != "RGBA" or not cut.getchannel("A").getbbox():
                 raise ValueError("replacement cut must be RGBA in original crop coordinates")

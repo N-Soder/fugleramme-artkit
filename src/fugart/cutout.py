@@ -154,6 +154,8 @@ def run(
 ) -> dict:
     if manual and not notes.strip():
         raise ValueError("a manual export needs --notes describing the edit")
+    from . import crops
+
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_artifacts(db)
         bird = store.find_species(db, identifier)
@@ -166,14 +168,19 @@ def run(
             if not manual.is_file():
                 raise ValueError(f"no manual export at {manual}")
         else:
-            raw = spec_path.read_bytes()
-            spec = json.loads(raw)
+            if spec_path:
+                raw = spec_path.read_bytes()
+                spec = json.loads(raw)
+            else:
+                spec = crops.spec(db, workspace, bird["key"])
+                raw = json.dumps(spec, indent=1).encode()
             if not isinstance(spec, dict) or spec.get("scan") != str(scan_file):
                 raise ValueError(
                     f"spec scan must be the absolute path of the approved scan: {scan_file}"
                 )
             if "rotate" in spec and spec["rotate"] not in TURNS:
                 raise ValueError("spec rotate must be 90, 180 or 270 (degrees clockwise)")
+            crops.require(db, workspace, bird["key"], spec)
         settings = store.config(db)
         root = Path(settings["upstream_path"])
         upstream.validate_checkout(root, workspace)

@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import sqlite3
@@ -10,7 +11,7 @@ from PIL import Image
 from test_fetch import Response, png
 from test_sources import approve, record
 
-from fugart import fetch, store
+from fugart import crops, fetch, store
 
 PLATE_URL = "https://archive.org/details/birdsAustraliav2Goul/page/n36"
 
@@ -24,10 +25,28 @@ def downloaded(source_workspace, monkeypatch):
     return workspace, workspace / fetch.acquire(workspace, "Welcome Swallow")["path"]
 
 
+def accept_crop(workspace, spec):
+    """What the Crop step of fugart ui records, where the bird can take a crop at all."""
+    with store.connect(workspace, readonly=True) as db:
+        shown = crops.show(db, workspace, "Welcome Swallow")
+    proposal = shown["proposal"] if shown["open"] else None
+    seen = {
+        "source_fingerprint": shown["scan"] and shown["scan"]["source_fingerprint"],
+        "scan_sha256": shown["scan"] and shown["scan"]["sha256"],
+        "proposal": proposal and proposal["id"],
+        "rotate": spec.get("rotate", 0),
+        "box": spec["box"],
+        "seed": [spec["box"][0] + 5, spec["box"][1] + 5],
+    }
+    with contextlib.suppress(ValueError):
+        crops.accept(workspace, "Welcome Swallow", seen, "Reviewer")
+
+
 def write_spec(workspace, scan, **extra):
     path = workspace / "work/swallow-spec.json"
     spec = {"scan": str(scan), "box": [0, 0, 800, 700], "paper_min": 232, "seed": [400, 350]}
     path.write_text(json.dumps(spec | extra))
+    accept_crop(workspace, spec | extra)
     return path
 
 
@@ -245,13 +264,14 @@ def test_schema_two_workspace_migrates_before_cutting(downloaded):
             "2",
         )
     assert phase(workspace) == "downloaded"
+    spec = write_spec(workspace, scan)  # a crop can be accepted once operations exist
     assert cutout(workspace, "--spec", str(spec))["revision"] == 1
 
 
 def test_rotate_cuts_from_an_upright_copy_and_leaves_the_scan_alone(downloaded):
     workspace, scan = downloaded
     original = scan.read_bytes()
-    spec = write_spec(workspace, scan, rotate=90)
+    spec = write_spec(workspace, scan, rotate=90, box=[0, 0, 700, 800])
     result = cutout(workspace, "--spec", str(spec), "--notes", "Landscape plate bound sideways")
     folder = workspace / "work/cuts/hirundo-neoxena/r001"
     assert scan.read_bytes() == original

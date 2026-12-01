@@ -164,6 +164,19 @@ pre.body { white-space: pre-wrap; font: 13px/1.55 var(--mono); background: var(-
 .boxer .h.sw { left: 0; top: 100%; cursor: nesw-resize; } .boxer .h.se { left: 100%; top: 100%; cursor: nwse-resize; }
 .coords { font: 12px var(--mono); color: var(--ink-2); }
 
+/* Crop step: the whole scan with the box on it, the crop it gives and a 1:1 loupe. */
+#cboxer { overflow: hidden; }
+#cboxer img { max-height: max(360px, calc(100vh - 450px)); }
+.boxer .p { position: absolute; border: 2px dashed #2f5f8a; pointer-events: none; }
+.boxer .seed, .zoom .seed { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #c2361b; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); cursor: grab; }
+.boxer.off .r, .boxer.off .seed { pointer-events: none; }
+.boxer.off .h { display: none; }
+.zoom { position: relative; height: 260px; overflow: hidden; border: 1px solid var(--rule); border-radius: 10px; background: var(--rule-2); margin-bottom: 14px; }
+.zoom .layer { position: absolute; background-repeat: no-repeat; }
+.zoom .edge { position: absolute; border: 1px solid #c2361b; }
+.zoom .tag { position: absolute; left: 8px; bottom: 8px; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--ink); color: var(--paper); }
+.zoom .seed { pointer-events: none; }
+
 /* Final step: the full-size review, built from upstream's aligned layers. */
 .viewer { position: relative; border: 1px solid var(--rule); border-radius: 10px; overflow: auto; max-height: calc(100vh - 300px); min-height: 300px; display: grid; place-items: center; background: #f0ece5; user-select: none; touch-action: none; }
 .viewer.blue { background: #46698f; }
@@ -229,6 +242,7 @@ const TOKEN = "__TOKEN__";
 const GATES = [
   ["source", "Source", "plate, species, licence"],
   ["scan", "Scan", "fetched master"],
+  ["crop", "Crop", "whole printed image"],
   ["cut", "Cut", "whole vignette"],
   ["upstream", "Upstream", "filed in the checkout"],
   ["box", "Bird box", "short of long tips"],
@@ -345,7 +359,7 @@ function renderBird() {
   for (const btn of document.querySelectorAll(".steps button")) {
     btn.onclick = () => { location.hash = `bird/${encodeURIComponent(b.key)}/${btn.dataset.gate}`; };
   }
-  const draw = { source: gateSource, scan: gateScan, cut: gateCut, upstream: gateUpstream, box: gateBox, final: gateFinal, pr: gatePr }[state.gate];
+  const draw = { source: gateSource, scan: gateScan, crop: gateCrop, cut: gateCut, upstream: gateUpstream, box: gateBox, final: gateFinal, pr: gatePr }[state.gate];
   draw($("#gate"), b);
 }
 
@@ -455,6 +469,126 @@ function gateScan(el, b) {
   wireFeedback(b, "scan");
 }
 
+const cropWarning = (b) => b.crop.mismatch ? `<div class="note"><b>Recut needed.</b> ${esc(b.crop.mismatch)}. The final review cannot be built or approved until then.</div>` : "";
+const boxText = (r) => `[${r.box.join(", ")}]${r.rotate ? ` turned ${r.rotate}°` : ""}`;
+
+function gateCrop(el, b, from) {
+  const c = b.crop, taken = c.accepted && !c.accepted.stale ? c.accepted : null;
+  const prop = c.proposal && !c.proposal.stale ? c.proposal : null;
+  if (!c.scan) {
+    el.innerHTML = decision("wait", "No crop to accept yet", "<p>The crop is drawn on the fetched scan.</p>") + `<div class="panel wide">${feedbackCard(b, "crop")}</div>`;
+    return wireFeedback(b, "crop");
+  }
+  // A proposal nobody has answered comes up first; otherwise what is in force.
+  const shown = { prop, taken }[from] || (c.open ? prop : null) || taken || c.cut || prop || null;
+  const turn = shown?.rotate || 0;
+  const [w, h] = turn === 90 || turn === 270 ? [c.scan.height, c.scan.width] : [c.scan.width, c.scan.height];
+  const scale = (x) => Math.min(1, c.work / Math.max(x[2] - x[0], x[3] - x[1]));
+  const centre = (x) => [Math.round((x[0] + x[2]) / 2), Math.round((x[1] + x[3]) / 2)];
+  const first = shown?.box || [0.05 * w, 0.05 * h, 0.95 * w, 0.95 * h].map(Math.round);
+  let box = [...first], seed = [...(shown?.seed_scan || centre(first))];
+  // The agent's seed is only a start. Without one, the reviewer has to put it on the drawing.
+  let placed = !!shown?.seed_scan;
+  const editable = c.editable && !b.blocked, asking = editable && (b.gates.crop === "current" || c.open);
+  const was = c.accepted?.stale ? `<p>Your earlier acceptance no longer counts: ${esc(c.accepted.stale)}.</p>` : "";
+  const title = !editable ? (taken ? `Crop accepted by ${esc(taken.reviewer)}` : "No crop to accept at this phase")
+    : c.open ? (taken ? "The agent proposes another crop: accept it, or accept the one you had" : "Check the agent's crop, adjust it, and accept it")
+    : taken ? `Crop accepted by ${esc(taken.reviewer)}; you can still change it`
+    : b.gates.crop === "current" ? "Draw the crop, put the seed on the drawing, and accept it"
+    : c.cut ? "Cut before crop review: nothing to accept" : "Nothing to accept for this cut";
+  const body = `${c.mismatch ? `<p><span class="pill bad">recut needed</span> ${esc(c.mismatch)}. The final review waits for it.</p>` : ""}
+    ${taken ? `<p>${esc(taken.reviewer)} · ${when(taken.at)} · ${boxText(taken)} · seed [${taken.seed.join(", ")}]</p>` : was}
+    ${editable ? `${asking ? "<p>The crop should hold the whole printed image: every bird, perch, plant and painted ground. The seed is a point on the drawing the cut grows from.</p>" : ""}
+    <div class="form"><div class="coords" id="ccoords"></div><div class="act inline">
+      <button class="btn go" id="accept">Accept crop</button>
+      ${prop ? `<button class="btn" id="toprop">Back to proposed</button>` : ""}
+      ${taken ? `<button class="btn" id="totaken">Back to accepted</button>` : ""}
+      <span class="hint">Signed as <b class="signas">${esc(signedAs())}</b></span></div></div>` : `<div class="coords" id="ccoords"></div>`}`;
+  const full = `/api/scan/${encodeURIComponent(b.key)}?turn=${turn}&v=${c.scan.sha256.slice(0, 12)}`;
+  el.innerHTML = decision(asking ? "ask" : taken ? "ok" : "none", title, body) + `<div class="panel">
+    <div>
+      ${editable ? `<div class="tools"><span class="hint">Drag the box or its corners, drag outside it to draw a new one, drag the red dot to move the seed.${prop ? " The dashed line is the agent's crop." : ""}</span></div>` : ""}
+      <div class="boxer ${editable ? "" : "off"}" id="cboxer"><img src="${full}" alt="The whole scan" draggable="false">
+        ${prop && (prop.rotate || 0) === turn ? `<div class="p" id="cprop"></div>` : ""}
+        <div class="r" id="cr"><i class="h nw"></i><i class="h ne"></i><i class="h sw"></i><i class="h se"></i></div><div class="seed" id="cseed" title="Seed"></div></div>
+    </div>
+    <div>
+      <div class="zoom" id="cview"><div class="layer"></div><div class="seed"></div><span class="tag">The crop</span></div>
+      <div class="zoom" id="cloupe"><div class="layer"></div><div class="edge"></div><span class="tag">Loupe, scan pixels 1:1</span></div>
+      ${prop ? `<div class="card"><h3>Agent's proposal</h3><p>${esc(prop.notes)}</p><p class="hint">${esc(prop.by)} · ${when(prop.at)} · ${boxText(prop)}</p></div>` : ""}
+      ${feedbackCard(b, "crop")}
+    </div></div>`;
+  wireFeedback(b, "crop");
+  const boxer = $("#cboxer"), view = $("#cview"), loupe = $("#cloupe");
+  let look = centre(box);
+  const pct = (elm, x) => { elm.style.left = `${x[0] / w * 100}%`; elm.style.top = `${x[1] / h * 100}%`; elm.style.width = `${(x[2] - x[0]) / w * 100}%`; elm.style.height = `${(x[3] - x[1]) / h * 100}%`; };
+  const norm = (x) => [Math.min(x[0], x[2]), Math.min(x[1], x[3]), Math.max(x[0], x[2]), Math.max(x[1], x[3])].map(Math.round);
+  const image = (layer, k, x, y) => { layer.style.backgroundImage = `url("${full}")`; layer.style.backgroundSize = `${w * k}px ${h * k}px`; layer.style.backgroundPosition = `${-x * k}px ${-y * k}px`; };
+  const paintLoupe = () => {
+    const x = look[0] - loupe.clientWidth / 2, y = look[1] - loupe.clientHeight / 2, n = norm(box), edge = $(".edge", loupe).style;
+    $(".layer", loupe).style.inset = "0"; image($(".layer", loupe), 1, x, y);
+    edge.left = `${n[0] - x}px`; edge.top = `${n[1] - y}px`; edge.width = `${n[2] - n[0]}px`; edge.height = `${n[3] - n[1]}px`;
+  };
+  const paint = () => {
+    if (!boxer.isConnected) return;
+    const n = norm(box), cw = Math.max(1, n[2] - n[0]), ch = Math.max(1, n[3] - n[1]);
+    const within = seed[0] >= n[0] && seed[0] < n[2] && seed[1] >= n[1] && seed[1] < n[3];
+    pct($("#cr"), n);
+    $("#cseed").style.left = `${seed[0] / w * 100}%`; $("#cseed").style.top = `${seed[1] / h * 100}%`;
+    if ($("#cprop")) pct($("#cprop"), prop.box);
+    const k = Math.min(view.clientWidth / cw, view.clientHeight / ch), layer = $(".layer", view), dot = $(".seed", view).style;
+    const left = (view.clientWidth - cw * k) / 2, top = (view.clientHeight - ch * k) / 2;
+    Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${cw * k}px`, height: `${ch * k}px` });
+    image(layer, k, n[0], n[1]);
+    dot.display = within ? "" : "none"; dot.left = `${left + (seed[0] - n[0]) * k}px`; dot.top = `${top + (seed[1] - n[1]) * k}px`;
+    const sc = scale(n);
+    $("#ccoords").innerHTML = `[${n.join(", ")}] · ${cw} × ${ch} px${sc < 1 ? `, cut at ${Math.round(sc * 100)}%` : ""}<br>` + (!within ? `<span class="pill bad">the seed is outside the crop: drag it onto the drawing</span>`
+      : !placed && editable ? `<span class="pill warn">drag the seed onto the drawing</span>` : placed ? `seed [${seed.map((v, i) => Math.round((v - n[i]) * sc)).join(", ")}] in the crop` : "");
+    if ($("#accept")) $("#accept").disabled = !within || !placed || cw < 20 || ch < 20;
+    paintLoupe();
+  };
+  $("img", boxer).onload = paint;
+  paint();
+  const at = (e) => { const r = boxer.getBoundingClientRect(); return [Math.min(w, Math.max(0, (e.clientX - r.left) / r.width * w)), Math.min(h, Math.max(0, (e.clientY - r.top) / r.height * h))]; };
+  let drag = null;
+  boxer.onpointermove = (e) => {
+    const [x, y] = look = at(e);
+    if (!drag) return paintLoupe();
+    if (drag.mode === "seed") { seed = [Math.min(w - 1, Math.round(x)), Math.min(h - 1, Math.round(y))]; placed = true; }
+    else if (drag.mode === "move") {
+      const bw = drag.start[2] - drag.start[0], bh = drag.start[3] - drag.start[1];
+      const nx = Math.min(w - bw, Math.max(0, drag.start[0] + x - drag.x)), ny = Math.min(h - bh, Math.max(0, drag.start[1] + y - drag.y));
+      box = [nx, ny, nx + bw, ny + bh];
+    } else {
+      if (drag.mode.includes("w")) box[0] = x; if (drag.mode.includes("e")) box[2] = x;
+      if (drag.mode.includes("n")) box[1] = y; if (drag.mode.includes("s")) box[3] = y;
+    }
+    paint();
+  };
+  if (editable) {
+    boxer.onpointerdown = (e) => {
+      const [x, y] = at(e), c2 = e.target.classList;
+      const mode = c2.contains("seed") ? "seed" : c2.contains("h") ? [...c2].find((n) => n.length === 2) : c2.contains("r") ? "move" : "se";
+      drag = { x, y, mode, start: [...box] };
+      if (mode === "se" && !c2.contains("h")) box = [x, y, x, y];
+      boxer.setPointerCapture(e.pointerId);
+    };
+    boxer.onpointerup = boxer.onpointercancel = () => {
+      if (!drag) return;
+      box = norm(box);
+      if (box[2] - box[0] < 20 || box[3] - box[1] < 20) box = drag.start;  // a stray click
+      drag = null; paint();
+    };
+    if ($("#toprop")) $("#toprop").onclick = () => gateCrop(el, b, "prop");
+    if ($("#totaken")) $("#totaken").onclick = () => gateCrop(el, b, "taken");
+    const here = location.hash, accept = $("#accept");
+    accept.onclick = () => run(accept, () => post("/api/crop/accept", {
+      species: b.key, reviewer: reviewer(), source_fingerprint: c.scan.source_fingerprint, scan_sha256: c.scan.sha256,
+      proposal: prop ? prop.id : null, rotate: turn, box: norm(box), seed,
+    }), "Crop accepted.", () => afterDecision(b, here, "crop"));
+  }
+}
+
 function gateCut(el, b) {
   const c = b.cut;
   if (!c) {
@@ -468,7 +602,7 @@ function gateCut(el, b) {
   ].filter((l) => l[2]);
   if (!layers.find((l) => l[0] === state.layer)) state.layer = layers[0]?.[0];
   const qa = c.qa;
-  el.innerHTML = agentNote(b) + decision("none", "No approval at this step. Look at the whole cut at full size; it moves on when the agent files it upstream, or send it back below.") + `<div class="panel">
+  el.innerHTML = agentNote(b) + cropWarning(b) + decision("none", "No approval at this step. Look at the whole cut at full size; it moves on when the agent files it upstream, or send it back below.") + `<div class="panel">
     <div>
       <div class="tools">
         <div class="seg" id="layers">${layers.map(([k, name]) => `<button data-k="${k}" class="${state.layer === k ? "on" : ""}">${name}</button>`).join("")}</div>
@@ -816,7 +950,7 @@ function colourCard(c) {
 
 function gateFinal(el, b) {
   const rv = b.review;
-  const canBuild = ["boxed", "approved"].includes(b.phase);
+  const canBuild = ["boxed", "approved"].includes(b.phase) && !b.crop.mismatch;
   const layered = rv && rv.files["scan.png"] && rv.files["cut.png"];
   const buildBtn = (label) => canBuild ? `<div class="row"><button class="btn" data-build>${label}</button></div>` : "";
   const top = rv && rv.approved
@@ -825,10 +959,12 @@ function gateFinal(el, b) {
       ? decision("ask", "Approve this plate for the PR", approvalForm(
         "Look at the whole plate full screen, hold Space to flip the scan against the cut, and check the bird box and how it sits on the frame.",
         "I looked at every part of this plate at full size.", "Approve for the PR"))
+      : b.crop.mismatch
+        ? decision("wait", "The accepted crop changed: the bird has to be recut first")
       : rv
         ? decision("wait", "The review is stale: rebuild it, then approve", `<p>Something it was built from changed since.</p>${buildBtn("Rebuild review")}`)
         : decision("wait", "No review to approve yet", `<p>${canBuild ? "Build it to see the plate on the frame." : "Box the bird first."}</p>${buildBtn("Build review")}`);
-  el.innerHTML = agentNote(b) + top + `<div class="panel ${rv ? "" : "wide"}">
+  el.innerHTML = agentNote(b) + cropWarning(b) + top + `<div class="panel ${rv ? "" : "wide"}">
     <div>${layered ? viewerHtml(rv) : ""}${rv && rv.files["preview/panel.png"] ? `
       <div class="previews">
         <figure style="margin:0"><img src="${file(rv.files["preview/panel.png"])}" alt="On the e-ink panel"><figcaption class="hint">On the e-ink panel</figcaption></figure>
@@ -853,19 +989,21 @@ function gateFinal(el, b) {
     const here = location.hash;
     run(approve, () => post("/api/review/approve", {
       species: b.key, review: rv.id, reviewer: reviewer(), notes: $("#notes").value, confirm: $("#ok").checked,
-    }), "Approved.", () => afterApproval(b, here));
+    }), "Approved.", () => afterDecision(b, here, "final"));
   };
 }
 
-// On to the next bird of the batch that waits for approval, or the batch once none does. Only
-// after an approval that stands, and only if the reviewer is still on the bird they approved.
-async function afterApproval(b, here) {
-  const [o, n] = await Promise.all([get("/api/overview"), get(`/api/next/${encodeURIComponent(b.key)}`)]);
+// On to the next bird of the batch that waits for the same decision. After the last final
+// approval the batch opens; after the last crop the page stays. Only once the decision stands,
+// and only if the reviewer is still on the bird they decided.
+async function afterDecision(b, here, gate) {
+  const [o, n] = await Promise.all([get("/api/overview"), get(`/api/next/${encodeURIComponent(b.key)}?gate=${gate}`)]);
   state.overview = o;
   if (location.hash !== here) return renderNav();
-  if (!n.approved || !n.batch) return route();
-  toast(n.next ? "Approved. Next bird waiting for you." : "Approved. No other bird in this batch is waiting for you.");
-  location.hash = n.next ? `bird/${encodeURIComponent(n.next)}/final` : `batch/${encodeURIComponent(n.batch)}`;
+  if (!n.approved || !n.batch || (!n.next && gate === "crop")) return route();
+  const done = gate === "crop" ? "Crop accepted." : "Approved.";
+  toast(n.next ? `${done} Next bird waiting for you.` : `${done} No other bird in this batch is waiting for you.`);
+  location.hash = n.next ? `bird/${encodeURIComponent(n.next)}/${gate}` : `batch/${encodeURIComponent(n.batch)}`;
   $("#main").scrollTop = 0;
 }
 

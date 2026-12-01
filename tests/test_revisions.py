@@ -11,7 +11,7 @@ from test_imports import PLATE, bring_in, reviewable
 from test_review import boxed
 from test_sources import approve, record
 
-from fugart import boxing, cutout, fetch, imports, review, revisions, store
+from fugart import boxing, crops, cutout, fetch, imports, review, revisions, store
 
 assert imported and reviewable and boxed
 
@@ -255,12 +255,21 @@ def test_box_projection_follows_a_wider_crop_of_the_same_scan(tmp_path):
     assert box == pytest.approx([0.28125, 0.28125, 0.40625, 0.40625])
 
 
+def accept_any_crop(workspace, box):
+    """An acceptance as the Crop step records it, of a box as large as the test wants."""
+    with store.connect(workspace) as db:
+        source, scan = crops.scan_of(db, "hirundo-neoxena")
+        made = crops.record_of(source, scan, box, box[:2], 0) | {"reviewer": "R", "proposal": None}
+        crops.add(db, "hirundo-neoxena", "crop-accept", made)
+
+
 def recropped(candidate, monkeypatch, native=(255, 250, 240)):
     """A candidate cut from a wider box; `native` is what plate.py crop makes of its spec."""
     workspace, _root, folder = candidate
     old = workspace / "work/cuts/hirundo-neoxena/r001"
     spec = json.loads((old / "spec.json").read_text())
     (folder / "spec.json").write_text(json.dumps(spec | {"box": [0, 0, 1600, 1400]}))
+    accept_any_crop(workspace, [0, 0, 1600, 1400])
     Image.new("RGB", (400, 350), (255, 250, 240)).save(folder / "crop.png")
     for name in ("cut.png", "final.png"):
         Image.new("RGBA", (400, 350), (0, 0, 0, 255)).save(folder / name)
@@ -411,6 +420,7 @@ def manual_boxed(source_workspace, monkeypatch):
     for name in ("cut.png", "final.png"):
         cut.save(folder / name)
     (folder / "spec.json").write_text(json.dumps({"scan": str(scan), "box": [0, 0, 800, 700]}))
+    accept_any_crop(workspace, [0, 0, 800, 700])
     return workspace, root, folder
 
 
