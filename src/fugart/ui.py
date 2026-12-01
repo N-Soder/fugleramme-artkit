@@ -428,6 +428,26 @@ def overview(workspace: Path) -> dict:
     }
 
 
+def after_approval(workspace: Path, identifier: str) -> dict:
+    """Whether the bird's approval stands, and the next bird of its batch waiting for one:
+    in batch order from this bird, round to the start. A blocked bird cannot be approved."""
+    with store.connect(workspace, readonly=True) as db:
+        bird = store.show_species(db, identifier, reading := review.Reading(db))
+        members = store.show_batch(db, bird["batch"], reading)["members"] if bird["batch"] else []
+    keys = [m["key"] for m in members]
+    at = keys.index(bird["key"]) + 1 if bird["key"] in keys else 0
+    waiting = [
+        m["key"]
+        for m in members[at:] + members[:at]
+        if WAITING.get(m["state"]) == "final" and m["active"] and not m["blocked_reason"]
+    ]
+    return {
+        "approved": bird["state"] == "approved",
+        "batch": bird["batch"],
+        "next": next((key for key in waiting if key != bird["key"]), None),
+    }
+
+
 def pull_request(workspace: Path, batch: str) -> dict:
     """What the PR would carry: the upstream diff and the drafted body. Nothing is posted."""
     with store.connect(workspace, readonly=True) as db:
@@ -524,6 +544,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(overview(self.workspace))
             if url.path.startswith("/api/bird/"):
                 return self.reply(bird(self.workspace, url.path.removeprefix("/api/bird/")))
+            if url.path.startswith("/api/next/"):
+                key = url.path.removeprefix("/api/next/")
+                return self.reply(after_approval(self.workspace, key))
             if url.path.startswith("/api/pr/"):
                 return self.reply(pull_request(self.workspace, url.path.removeprefix("/api/pr/")))
             if url.path == "/api/feedback":

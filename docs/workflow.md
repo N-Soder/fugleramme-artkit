@@ -103,6 +103,16 @@ the final step. A pair that is part of a decimal or a longer list, such as a bir
 left alone. The note itself is always kept as written; treat the mapped point as a place to
 start looking, and look at the spot on `crop.png` before using it in a polygon.
 
+On the final step, **Full screen** on the plate (or <kbd>F</kbd>) opens the scan over the whole
+window. Hold Space to see the cut-out at the same place and zoom, and let go for the scan again.
+Zoom with the buttons, `0` (fit), `1` (1:1) and `2` (2×), double-click to zoom in on a spot, drag
+to move around, and press Escape to close. Both images are the final review's own layers, so 1:1
+is the size the plate ships at.
+
+After a final approval the page opens the final step of the next bird in the batch that waits for
+one, with nothing ticked. When no other bird in the batch is waiting it opens the batch page,
+which lists what each bird stands at. A refused approval stays where it is.
+
 An agent can leave one line on a bird's current cut, the single biggest thing to notice:
 
 ```bash
