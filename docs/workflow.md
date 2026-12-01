@@ -407,13 +407,23 @@ uv run fugart replace 'Welcome Swallow' \
 ```
 
 The candidate must provide matching `crop.png`, RGBA `cut.png` in that crop's
-coordinates, and `final.png`. The scan crop must match the previous revision.
+coordinates, and `final.png`. The scan crop must match the previous revision, whose
+`spec.json` is then filed with the new one, or the candidate's own `spec.json` must name
+the approved scan and a box that `plate.py` crops to the same pixels, with the previous
+cut's `rotate`.
 Replacement creates an immutable cut revision, prepares the WebP with native
 helpers, backs up the previous asset and geometry, and journals the intended
 writes before updating the existing filename. It projects the previous human
 bird box through the original crop coordinates and retains that method in the
 review evidence. Old quality approvals become stale. A retry reconciles the
 pending replacement, refusing conflicting edits instead of creating another cut.
+
+The recipe is filed with the cut: `params.json`, the reports `recut.sh` leaves, and every
+`.py` and `.md` file at the top of the candidate folder (`NOTES.md`, any extra script).
+If the images are the same but the recipe or a report differs, `replace` files a new
+revision, and the bird needs a fresh review and sign-off; with the same outline and crop
+the box stays exactly as it was. If every file matches the current revision it files
+nothing and says so under `unchanged`.
 
 An agent may propose a box for an imported plate for the human to inspect:
 

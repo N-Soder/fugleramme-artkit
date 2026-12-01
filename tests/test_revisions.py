@@ -58,7 +58,60 @@ def test_replace_preserves_history_and_invalidates_old_review(candidate):
         assert not review.show(db, workspace, "Welcome Swallow")["approved"]
     fresh = review.build(workspace, "Welcome Swallow")
     assert fresh["record"]["inputs"]["cut_revision"] == 2
+    again = replace(candidate)
+    assert again["operation"] == result["operation"]
+    assert "r002 already holds" in again["unchanged"] and "unchanged" not in result
+
+
+@pytest.mark.parametrize("change", ["report", "recipe", "added", "removed"])
+def test_replace_files_the_same_images_again_when_the_report_or_recipe_changed(candidate, change):
+    workspace, root, folder = candidate
+    (folder / "qa.json").write_text('{"ok": false}')
+    (folder / "params.json").write_text("{}")
+    first = replace(candidate)
+    built = review.build(workspace, "Welcome Swallow")
+    review.approve(workspace, "Welcome Swallow", built["id"], "Reviewer", "First cut clean")
+    plate, geometry = (root / PLATE).read_bytes(), (root / GEOMETRY).read_bytes()
+    if change == "report":
+        (folder / "qa.json").write_text('{"ok": true}')
+    elif change == "recipe":
+        (folder / "params.json").write_text('{"sky": []}')
+    elif change == "added":
+        (folder / "pale-curve.py").write_text("# last step")
+    else:
+        (folder / "params.json").unlink()
+    result = replace(candidate)
+    assert "unchanged" not in result
+    assert (result["cut_revision"], result["phase"]) == (3, "boxed")
+    assert result["operation"] != first["operation"]
+    # the artwork in the checkout does not move, but the evidence needs a fresh sign-off
+    assert ((root / PLATE).read_bytes(), (root / GEOMETRY).read_bytes()) == (plate, geometry)
+    cuts = workspace / "work/cuts/hirundo-neoxena"
+    assert revisions.recipe(cuts / "r003") == revisions.recipe(folder)
+    assert (cuts / "r002/qa.json").read_text() == '{"ok": false}'
+    with store.connect(workspace) as db:
+        imports.accounted_changes(db, root)
+        assert cutout.show(db, workspace, "Welcome Swallow")["current"]["intact"]
+        assert not review.show(db, workspace, "Welcome Swallow")["approved"]
+    assert review.build(workspace, "Welcome Swallow")["record"]["inputs"]["cut_revision"] == 3
     assert replace(candidate)["operation"] == result["operation"]
+
+
+def test_replace_files_every_script_and_note_with_the_cut(candidate):
+    workspace, _root, folder = candidate
+    kept = ("pale-curve.py", "vignette.py", "NOTES.md", "disclosure.md", "params.json")
+    for name in kept:
+        (folder / name).write_text(name)
+    (folder / "review-01.jpg").write_bytes(b"close-up")
+    (folder / "__pycache__").mkdir()
+    replace(candidate)
+    filed = workspace / "work/cuts/hirundo-neoxena/r002"
+    for name in kept:
+        assert (filed / name).read_text() == name
+    assert not (filed / "review-01.jpg").exists() and not (filed / "__pycache__").exists()
+    with store.connect(workspace) as db:
+        current = cutout.show(db, workspace, "Welcome Swallow")["current"]
+    assert set(kept) <= {item["path"].rsplit("/", 1)[1] for item in current["artifacts"]}
 
 
 @pytest.mark.parametrize("damage", ["crop", "unrelated", "source"])
@@ -128,6 +181,9 @@ def test_box_projection_uses_original_crop_coordinates(tmp_path):
     old = Image.new("RGBA", (100, 100))
     ImageDraw.Draw(old).rectangle((10, 10, 89, 89), fill=(0, 0, 0, 255))
     new = Image.new("RGBA", (100, 100))
+    old.save(tmp_path / "old.png")
+    same = [0.18, 0.015, 0.815, 0.9]
+    assert revisions.project_box(tmp_path / "old.png", tmp_path / "old.png", same) == same
     ImageDraw.Draw(new).rectangle((20, 20, 79, 79), fill=(0, 0, 0, 255))
     old.save(tmp_path / "old.png")
     new.save(tmp_path / "new.png")
@@ -213,6 +269,47 @@ def test_replace_accepts_a_wider_crop_the_native_tool_reproduces(candidate, monk
         assert crop.size == (400, 350)
     assert any("re-cropped" in line for line in current["disclosures"])
     assert review.build(workspace, "Welcome Swallow")["record"]["inputs"]["cut_revision"] == 2
+
+
+@pytest.mark.parametrize("filed", [True, False])
+def test_a_cut_that_kept_its_crop_can_still_be_recropped(candidate, monkeypatch, filed):
+    workspace, _root, folder = candidate
+    cuts = workspace / "work/cuts/hirundo-neoxena"
+    # the crop is the previous cut's, so its spec is filed, not whatever the candidate holds
+    (folder / "spec.json").write_text('{"box": [0, 0, 1, 1]}')
+    replace(candidate)
+    assert (cuts / "r002/spec.json").read_bytes() == (cuts / "r001/spec.json").read_bytes()
+    with store.connect(workspace) as db:
+        assert cutout.show(db, workspace, "Welcome Swallow")["current"]["intact"]
+        if not filed:  # as replace left it before it filed the spec
+            db.execute("DELETE FROM artifacts WHERE path LIKE '%r002/spec.json'")
+            (cuts / "r002/spec.json").unlink()
+    recropped(candidate, monkeypatch)
+    result = replace(candidate)
+    assert result["cut_revision"] == 3
+    assert result["geometry_entry"]["box"] == pytest.approx([0.05, 0.1, 0.4, 0.45])
+    assert json.loads((cuts / "r003/spec.json").read_text())["box"] == [0, 0, 1600, 1400]
+
+
+@pytest.mark.parametrize("other", ["crop", "scan", "failed"])
+def test_a_spec_is_not_taken_from_a_cut_of_something_else(candidate, other):
+    workspace, _root, _folder = candidate
+    replace(candidate)
+    cuts = workspace / "work/cuts/hirundo-neoxena"
+    log = json.loads((cuts / "r001/log.json").read_text())
+    scan = log["scan"]
+    (cuts / "r002/spec.json").unlink()
+    assert revisions.crop_spec(cuts / "r002", scan) == cuts / "r001/spec.json"
+    (cuts / "r003").mkdir()
+    assert revisions.crop_spec(cuts / "r003", scan) is None  # a manual export has no crop
+    for name in ("crop.png", "log.json"):
+        (cuts / "r001" / name).chmod(0o644)
+    if other == "crop":
+        Image.new("RGB", (3, 3)).save(cuts / "r001/crop.png")
+    else:
+        changed = {"scan": {"sha256": "0"}} if other == "scan" else {"error": "cut failed"}
+        (cuts / "r001/log.json").write_text(json.dumps(log | changed))
+    assert revisions.crop_spec(cuts / "r002", scan) is None
 
 
 def test_replace_rejects_a_crop_the_native_tool_does_not_reproduce(candidate, monkeypatch):
