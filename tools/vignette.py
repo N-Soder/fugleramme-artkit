@@ -1,8 +1,14 @@
-"""Retone-don't-cut vignette cutter: vignette.py <candidate dir>  (see CUTTING.md)
+"""Retone-don't-cut vignette cutter: vignette.py <candidate dir> [--cache]  (see CUTTING.md)
 
 Reads <dir>/crop.png (plate.py's crop of the approved scan) and <dir>/params.json, writes
 <dir>/cut.png in plate.py's format (RGBA, crop coordinates, halo-toned soft edge) plus
 check.jpg and debug images. finish.py then makes final.png as usual.
+
+`--cache` is for trying `tailoff` values quickly: it keeps the background field (step 1) in
+<dir>/.vignette-bg-cache.npz and reuses it while the crop, this script and every parameter
+the field depends on are unchanged. cut-stats.json then says `"cached_bg": true`, and
+`fugart replace` refuses that candidate: the cut that is filed comes from a run without
+`--cache`, which also removes the cache file.
 
 Why not plate.py's paper flood: it decides paper by one brightness threshold, so pale
 leaves, blossom and white tail tips are "paper" and get eaten, and a painted sky cannot be
@@ -28,8 +34,10 @@ t0/t1 (matte thresholds), reach (px from ink within which faint tone joined to i
 kept), tol (final background tolerance), sigma, margin, close.
 """
 
+import hashlib
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -193,9 +201,24 @@ def tailoff(entry, D, k=0):
     return removed
 
 
-def main(folder):
+# Everything the background field is made from besides the crop and this script. `drop`
+# belongs here: dropped pixels are not sampled, so the field beside them changes with it.
+FIELD_PARAMS = ("zone", "protect", "round", "drop", "balance", "sigma", "tol")
+CACHE = ".vignette-bg-cache.npz"
+
+
+def field_key(crop_path, p):
+    inputs = {k: p.get(k) for k in FIELD_PARAMS} | {"numpy": np.__version__}
+    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
+    for path in (crop_path, Path(__file__)):
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def main(folder, *, use_cache=False):
     p = json.loads((folder / "params.json").read_text())
-    px = np.asarray(Image.open(folder / "crop.png").convert("RGB"), np.float32)
+    crop_path = folder / "crop.png"
+    px = np.asarray(Image.open(crop_path).convert("RGB"), np.float32)
     h, w = px.shape[:2]
     size = (w, h)
     zone = region(p["zone"], size) if "zone" in p else np.ones((h, w), bool)
@@ -204,19 +227,39 @@ def main(folder):
     balance = np.array(p["balance"], np.float32)
 
     # 1. the background field, by sigma-clipping toward what the page looks like locally
-    sample = zone & ~protect & ~dropped
-    B = np.broadcast_to(np.median(px[sample], axis=0), px.shape)
-    sigma = p.get("sigma", 40)
-    steps = (45, 5 * sigma), (28, 2.5 * sigma), (18, 1.5 * sigma), (p.get("tol", 12), sigma)
-    for tol, s in steps:
-        near = np.abs(px - B).max(axis=2) < tol
-        B = field(px, near & sample, s)
-    background = near & sample
-    gain = np.broadcast_to(PAPER / balance, px.shape).copy()
-    local = np.clip(PAPER / np.maximum(B, 1), 0.7, 1.6)
-    blend = soften(zone, 2)[..., None]
-    gain = gain * (1 - blend) + local * blend
-    flat = np.clip(px * gain, 0, 255)
+    cache_path = folder / CACHE
+    cached_bg = False
+    flat = None
+    background = None
+    if not use_cache:
+        cache_path.unlink(missing_ok=True)  # a full run leaves no cache beside the cut
+    elif cache_path.is_file():
+        try:
+            with np.load(cache_path, allow_pickle=False) as cached:
+                if str(cached["key"]) == field_key(crop_path, p):
+                    kept_flat, kept_background = cached["flat"], cached["background"]
+                    if kept_flat.shape == px.shape and kept_background.shape == (h, w):
+                        flat, background, cached_bg = kept_flat, kept_background, True
+                        print("using the cached background field; run without --cache to file")
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+            flat = None  # unreadable or cut short: made again below
+    if flat is None:
+        sample = zone & ~protect & ~dropped
+        B = np.broadcast_to(np.median(px[sample], axis=0), px.shape)
+        sigma = p.get("sigma", 40)
+        steps = (45, 5 * sigma), (28, 2.5 * sigma), (18, 1.5 * sigma), (p.get("tol", 12), sigma)
+        for tol, s in steps:
+            near = np.abs(px - B).max(axis=2) < tol
+            B = field(px, near & sample, s)
+        background = near & sample
+        gain = np.broadcast_to(PAPER / balance, px.shape).copy()
+        local = np.clip(PAPER / np.maximum(B, 1), 0.7, 1.6)
+        blend = soften(zone, 2)[..., None]
+        gain = gain * (1 - blend) + local * blend
+        flat = np.clip(px * gain, 0, 255)
+        if use_cache:
+            key = np.array(field_key(crop_path, p))
+            np.savez(cache_path, key=key, flat=flat, background=background)
 
     # 2. the drawing: whatever is not page tone now
     D = np.abs(flat - PAPER).max(axis=2)
@@ -296,6 +339,13 @@ def main(folder):
     result = Image.fromarray(rgb.round().astype(np.uint8), "RGB").convert("RGBA")
     result.putalpha(alpha)
     result.save(folder / "cut.png")
+    alpha_arr = np.asarray(alpha)
+    arows, acols = np.flatnonzero(alpha_arr.any(1)), np.flatnonzero(alpha_arr.any(0))
+    trim_bbox = (
+        [int(acols[0]), int(arows[0]), int(acols[-1] + 1), int(arows[-1] + 1)]
+        if arows.size and acols.size
+        else [0, 0, w, h]
+    )
     check = Image.new("RGB", size, (70, 110, 160))
     check.paste(result, (0, 0), result)
     check.save(folder / "check.png")
@@ -313,6 +363,27 @@ def main(folder):
     debug[background & ~envelope] = (0, 60, 0)
     debug[tail & (D > t1)] = (255, 0, 255)
     Image.fromarray(debug).save(folder / "debug-mask.png")
+    spec_base = Image.fromarray(px.round().astype(np.uint8), "RGB").convert("RGBA")
+    spec_overlay = Image.new("RGBA", size, (0, 0, 0, 0))
+    spec_draw = ImageDraw.Draw(spec_overlay)
+    for poly in p.get("drop", []):
+        pts = [tuple(pt) for pt in poly]
+        if len(pts) >= 3:
+            spec_draw.polygon(pts, fill=(255, 0, 0, 55))
+            spec_draw.line(pts + [pts[0]], fill=(255, 0, 0, 230), width=3)
+    for poly in [rounded(poly, p.get("round", 3)) for poly in p.get("protect", [])]:
+        pts = [tuple(pt) for pt in poly]
+        if len(pts) >= 3:
+            spec_draw.polygon(pts, fill=(0, 100, 255, 55))
+            spec_draw.line(pts + [pts[0]], fill=(0, 100, 255, 230), width=3)
+    for k, entry in enumerate(p.get("tailoff", [])):
+        _, _, _, corners = run(entry)
+        pts = [tuple(pt) for pt in corners]
+        spec_draw.polygon(pts, fill=(0, 200, 0, 55))
+        spec_draw.line(pts + [pts[0]], fill=(0, 200, 0, 230), width=3)
+        spec_draw.line([tuple(entry["start"]), tuple(entry["end"])], fill=(0, 255, 0, 255), width=2)
+        spec_draw.text(tuple(entry["start"]), f"t{k}", fill=(0, 180, 0, 255))
+    Image.alpha_composite(spec_base, spec_overlay).convert("RGB").save(folder / "debug-spec.png")
     stats = {
         "background_fraction": float(background.mean()),
         "residue_p95": noise,
@@ -321,9 +392,14 @@ def main(folder):
         "unconnected_px": lost,
         "halo_px": halo_px,
         "tailoff_px": int(tail.sum()),
+        "crop_size": [w, h],
+        "trim_bbox": trim_bbox,
+        "cached_bg": cached_bg,
     }
     (folder / "cut-stats.json").write_text(json.dumps(stats, indent=2))
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if unknown := [arg for arg in sys.argv[2:] if arg != "--cache"]:
+        sys.exit(f"vignette.py <candidate dir> [--cache]; unknown: {' '.join(unknown)}")
+    main(Path(sys.argv[1]), use_cache="--cache" in sys.argv[2:])

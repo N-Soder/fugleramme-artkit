@@ -232,6 +232,7 @@ const QA = {
   pockets: ["Pockets", "every enclosed pocket page-toned"],
   floating: ["Floating parts", "one connected piece"],
   unconnected: ["Unconnected ink", "dropped specks (warning only)"],
+  spec: ["Spec conflicts", "protect, tailoff and drop polygons that collide (warning only)"],
 };
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -467,7 +468,7 @@ function gateCut(el, b) {
       <div class="card"><h3>Automatic checks ${qa ? (qa.ok ? `<span class="pill ok">pass</span>` : `<span class="pill bad">fail</span>`) : `<span class="pill">not run</span>`}</h3>
         ${qa ? `<ul class="checks">${Object.entries(QA).filter(([k]) => qa[k]).map(([k, [name, d]]) => {
           const v = qa[k];
-          const pill = !v.ok ? `<span class="pill bad">fail</span>` : v.warn ? `<span class="pill warn">${v.px} px</span>` : `<span class="pill ok">ok</span>`;
+          const pill = !v.ok ? `<span class="pill bad">fail</span>` : v.warn ? `<span class="pill warn">${v.px == null ? "look" : `${v.px} px`}</span>` : `<span class="pill ok">ok</span>`;
           return `<li><div>${name}<div class="d">${d}</div></div>${pill}</li>`;
         }).join("")}</ul>` : `<p>qa.py has not run on this cut.</p>`}
         <p class="hint" style="margin-top:10px">The checks are not a review: look at the whole plate at full size.</p>
@@ -524,13 +525,15 @@ function gateBox(el, b) {
   }
   const saved = b.box?.box || [0.2, 0.3, 0.8, 0.7];
   const box = [...saved];
-  const agent = b.box && /agent/.test(b.box.method);
+  // A box carried over from a manual cut was never placed on this plate: ask as for an agent's.
+  const carried = b.box && /carried over unchanged/.test(b.box.method);
+  const agent = b.box && (carried || /agent/.test(b.box.method));
   const editable = !b.box || b.box.can_edit;
   const rule = `<p>The frame sizes the bird by this box, so it should hold <b>one</b> bird. Stop short of long tails, bills, legs and outstretched wings, or the bird renders too small.</p>`;
   const top = !editable
     ? decision(agent ? "wait" : "ok", agent ? "Agent's box, settled at this phase" : "Bird box saved", `<p>${esc(b.box.method)}. This box can't be changed at this phase.</p>`)
     : decision(b.gates.box === "current" || agent ? "ask" : "ok",
-      agent ? "Check the agent's box, adjust it, and save it" : b.box ? "Bird box saved; you can still adjust it" : "Draw the bird box and save it",
+      carried ? "This box came from a manual cut and was not fitted to this one: check it, adjust it, and save it" : agent ? "Check the agent's box, adjust it, and save it" : b.box ? "Bird box saved; you can still adjust it" : "Draw the bird box and save it",
       rule + `<div class="form">
         <div><textarea id="bnotes" placeholder="Notes (optional): which bird, and what you left out"></textarea></div>
         <div class="act inline"><button class="btn go" id="savebox">Save box</button><button class="btn" id="resetbox">Reset</button>
