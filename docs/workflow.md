@@ -85,6 +85,24 @@ agent lists the queue with `fugart feedback` and closes each note with
 `fugart feedback --resolve ID --notes "what changed" --by NAME`. Nothing is posted upstream
 from the page.
 
+On the final step, pointing at the plate prints that spot as `x, y` under the viewer, in
+pixels of the review's layers. A note left on that step that quotes such a point ("notch at
+412, 388") is stored with the same spot in the pixels of the cut's `crop.png`, which is
+what `params.json` is written in. `fugart feedback` prints it under the note, and `--json`
+has it as `mapped_coords`, with `review` and `cut_revision` naming the review build and
+the cut revision the numbers belong to:
+
+```
+points on the plate -> cut r003 crop.png, from review 41: (412, 388) -> (873, 1142)
+```
+
+The mapping is measured from that review's own layers when the note is left and never
+worked out again, so a later recut or a different crop does not move it; for a newer cut,
+find the spot again. Only whole-number pairs that fall on the plate are read, and only on
+the final step. A pair that is part of a decimal or a longer list, such as a bird box, is
+left alone. The note itself is always kept as written; treat the mapped point as a place to
+start looking, and look at the spot on `crop.png` before using it in a polygon.
+
 An agent can leave one line on a bird's current cut, the single biggest thing to notice:
 
 ```bash

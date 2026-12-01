@@ -339,7 +339,8 @@ def display(command: str, result) -> None:
                     f"({m['ui'][0]}, {m['ui'][1]}) -> ({m['crop'][0]}, {m['crop'][1]})"
                     for m in note["mapped_coords"]
                 )
-                print(f"    crop.png coords: {coords}")
+                where = f"cut r{note['cut_revision']:03} crop.png, from review {note['review']}"
+                print(f"    points on the plate -> {where}: {coords}")
         print("" if result else "No open feedback.", end="\n" if not result else "")
     elif command == "note":
         if not result:

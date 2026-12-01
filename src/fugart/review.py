@@ -6,8 +6,6 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PIL import Image
-
 from . import boxing, cutout, fetch, imports, sources, store, upstream
 
 
@@ -188,30 +186,6 @@ def effective(db: sqlite3.Connection, bird: dict, reading: Reading) -> dict:
     return bird
 
 
-def _plate_transform(cut: Path, plate_img: Path) -> dict | None:
-    stats_path = cut / "cut-stats.json"
-    if stats_path.is_file():
-        stats = json.loads(stats_path.read_text())
-        if "plate_transform" in stats:
-            return stats["plate_transform"]
-    if not (cut / "cut.png").is_file() or not plate_img.is_file():
-        return None
-    try:
-        with Image.open(cut / "cut.png") as im:
-            bbox = im.convert("RGBA").getchannel("A").getbbox()
-            if not bbox:
-                return None
-            trim_bbox = list(bbox)
-        with Image.open(plate_img) as p_im:
-            pw, ph = p_im.size
-    except OSError:
-        return None
-    pad = 40
-    tw = trim_bbox[2] - trim_bbox[0]
-    scale = (pw - 2 * pad) / tw if tw > 0 and pw > 2 * pad else 1.0
-    return {"trim_bbox": trim_bbox, "scale": scale, "pad": pad, "plate_size": [pw, ph]}
-
-
 def build(workspace: Path, identifier: str) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
@@ -273,8 +247,6 @@ def build(workspace: Path, identifier: str) -> dict:
             for required in ("birds.js", "index.html", "preview/web.png", "preview/panel.png"):
                 if not (folder / required).is_file():
                     raise ValueError(f"native review missing {required}")
-            if transform := _plate_transform(cut, folder / f"img/{bird['key']}/plate.png"):
-                record["plate_transform"] = transform
             record["files"] = {
                 str(p.relative_to(workspace)): sources.sha256(p)
                 for p in sorted(folder.rglob("*"))
