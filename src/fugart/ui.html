@@ -451,7 +451,7 @@ function gateCut(el, b) {
   const f = c.files;
   const layers = [
     ["blue", "On blue", f["cut.png"]], ["page", "On paper", f["cut.png"]], ["scan", "Scan", f["crop.png"]],
-    ["lost", "Lost drawing", f["lost.jpg"]], ["erased", "Erased", f["erased.jpg"]], ["final", "Final", f["final.png"]],
+    ["lost", "Lost drawing", f["lost.jpg"]], ["erased", "Erased", f["erased.jpg"]], ["outline", "Outline", f["outline.jpg"]], ["final", "Final", f["final.png"]],
   ].filter((l) => l[2]);
   if (!layers.find((l) => l[0] === state.layer)) state.layer = layers[0]?.[0];
   const qa = c.qa;
@@ -526,14 +526,14 @@ function gateBox(el, b) {
   const saved = b.box?.box || [0.2, 0.3, 0.8, 0.7];
   const box = [...saved];
   // A box carried over from a manual cut was never placed on this plate: ask as for an agent's.
-  const carried = b.box && /carried over unchanged/.test(b.box.method);
-  const agent = b.box && (carried || /agent/.test(b.box.method));
+  const carried = b.box && b.box.carried;
+  const agent = b.box && b.box.origin === "agent", unsure = b.box && (carried || b.box.origin === "unknown");
   const editable = !b.box || b.box.can_edit;
   const rule = `<p>The frame sizes the bird by this box, so it should hold <b>one</b> bird. Stop short of long tails, bills, legs and outstretched wings, or the bird renders too small.</p>`;
   const top = !editable
-    ? decision(agent ? "wait" : "ok", agent ? "Agent's box, settled at this phase" : "Bird box saved", `<p>${esc(b.box.method)}. This box can't be changed at this phase.</p>`)
-    : decision(b.gates.box === "current" || agent ? "ask" : "ok",
-      carried ? "This box came from a manual cut and was not fitted to this one: check it, adjust it, and save it" : agent ? "Check the agent's box, adjust it, and save it" : b.box ? "Bird box saved; you can still adjust it" : "Draw the bird box and save it",
+    ? decision(agent || unsure ? "wait" : "ok", agent ? "Agent's box, settled at this phase" : unsure ? "Box of unknown origin, settled at this phase" : "Bird box saved", `<p>${esc(b.box.method)}. This box can't be changed at this phase.</p>`)
+    : decision(b.gates.box === "current" || agent || unsure ? "ask" : "ok",
+      carried ? "This box came from a manual cut and was not fitted to this one: check it, adjust it, and save it" : agent ? "Check the agent's box, adjust it, and save it" : unsure ? "Nobody recorded who drew this box: check it and save it" : b.box ? "Bird box saved; you can still adjust it" : "Draw the bird box and save it",
       rule + `<div class="form">
         <div><textarea id="bnotes" placeholder="Notes (optional): which bird, and what you left out"></textarea></div>
         <div class="act inline"><button class="btn go" id="savebox">Save box</button><button class="btn" id="resetbox">Reset</button>
@@ -545,7 +545,7 @@ function gateBox(el, b) {
       <div class="boxer" id="boxer"><img id="plate" src="${file("upstream/" + b.plate, 1600)}" alt="Plate"><div class="r" id="r"><i class="h nw"></i><i class="h ne"></i><i class="h sw"></i><i class="h se"></i></div></div>
     </div>
     <div>
-      <div class="card"><h3>Bird box ${b.box ? `<span class="pill ${/agent/.test(b.box.method) ? "warn" : "ok"}">${esc(/agent/.test(b.box.method) ? "agent proposal" : "saved")}</span>` : `<span class="pill">none</span>`}</h3>
+      <div class="card"><h3>Bird box ${b.box ? `<span class="pill ${agent || unsure ? "warn" : "ok"}">${agent ? "agent proposal" : unsure ? "origin unknown" : "saved"}</span>` : `<span class="pill">none</span>`}</h3>
         ${b.box?.notes ? `<p class="hint">${esc(b.box.method)}: ${esc(b.box.notes)}</p>` : `<p class="hint">No box saved yet.</p>`}
         <div class="coords" id="coords"></div>
       </div>

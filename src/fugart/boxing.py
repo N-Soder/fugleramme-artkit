@@ -254,12 +254,29 @@ def show(db: sqlite3.Connection, identifier: str) -> dict | None:
     return row and dict(row) | {"record": json.loads(row["record_json"])}
 
 
+def origin(record: dict) -> str:
+    """Who drew a journaled box: `human`, `agent` or `unknown`. The label is never searched.
+
+    Records from before `box_origin` are read only where their label was written for one
+    origin. A replacement used to say "previous human box ... agent checked" whoever drew it.
+    """
+    if "box_origin" in record:
+        return record["box_origin"]
+    method = record.get("box_method")
+    if method is None or method == "fugart ui" or method.startswith("human, drawn in fugart ui"):
+        return "human"  # no label: upstream's own editor
+    if method == "agent-proposed; human sign-off pending":
+        return "agent"
+    return "unknown"
+
+
 def propose(
     workspace: Path,
     identifier: str,
     box: list[float],
     notes: str,
     method: str = "agent-proposed; human sign-off pending",
+    drawn_by: str = "agent",
 ) -> dict:
     """Save a box without the native editor: an agent's proposal, or one drawn in `fugart ui`."""
     from .revisions import atomic_write
@@ -286,6 +303,7 @@ def propose(
         record = plan(db, workspace, bird, 8081)
         record.update(
             box_method=method,
+            box_origin=drawn_by,
             notes=notes.strip(),
             proposed_box=box,
         )

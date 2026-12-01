@@ -278,10 +278,15 @@ FOLDER --notes TEXT` preserves a boxed plate's old asset/geometry and records a
 new cut, then writes the existing filename with native preparation helpers. A
 started replacement blocks new mutations until reconciled; retries accept only
 the journaled before/after state. Source scan/crop identity and all cut hashes
-remain checked. Its prior human box is reprojected through unchanged scan-crop
+remain checked. Its prior box is reprojected through unchanged scan-crop
 coordinates, and the method is explicit in the fresh review fingerprint. After a manual
 export there are no crop coordinates to project through: the old box is carried over
 unchanged, recorded as a placeholder to check or redraw.
+
+Every box journal records `box_origin`: `human` (upstream's editor or `fugart ui`) or
+`agent` (`--propose`). A replacement carries it through. Nothing reads origin out of the
+`box_method` text; an older reprojected box, whose label does not say, is `unknown` and the
+review page asks for it to be checked.
 
 `box --propose LEFT TOP RIGHT BOTTOM --notes TEXT` records agent-proposed geometry
 for final human review. It does not claim a human edited the box or approve art.
