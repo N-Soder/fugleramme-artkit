@@ -381,7 +381,8 @@ review evidence, rather than trusting the stored phase alone.
 Failed or interrupted builds never count as review evidence. Run build again to
 create a fresh operation/folder; retained failed folders are not overwritten.
 Manual cuts currently need matching crop/cut comparison evidence before final
-review; native spec cuts have both.
+review; native spec cuts have both. `fugart replace` with a candidate cut from the approved
+scan supplies it (see below).
 
 ## Revising and revalidating existing work
 
@@ -417,6 +418,13 @@ writes before updating the existing filename. It projects the previous human
 bird box through the original crop coordinates and retains that method in the
 review evidence. Old quality approvals become stale. A retry reconciles the
 pending replacement, refusing conflicting edits instead of creating another cut.
+
+A bird whose previous cut was a manual export (`cutout --manual`) has no crop to compare
+with, so the candidate's `spec.json` is required: it names the approved scan and a box, and
+`plate.py` must crop that to the candidate's `crop.png`. A manual export is in no crop's
+coordinates, so its bird box cannot be projected. The old box is carried over unchanged as
+a placeholder, and the cut's log, the journal's box method and the review say so. Check it
+on the box step of `fugart ui`, or redraw it with `fugart box`, before the final review.
 
 The recipe is filed with the cut: `params.json`, the reports `recut.sh` leaves, and every
 `.py` and `.md` file at the top of the candidate folder (`NOTES.md`, any extra script).
