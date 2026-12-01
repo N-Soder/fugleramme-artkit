@@ -22,6 +22,10 @@ browning toward a gutter (page_estimate):
   nothing, if a polygon is malformed, covers drawing (`sky_drawing`), overlaps `protect`, or
   lies wholly inside the kept outline. What erased skipped is counted here and drawn in
   erased.jpg.
+- protect: only when params.json has `protect`. vignette.py keeps those pixels raw, so no
+  other check sees a polygon that itself made the outline. It fails where a polygon's edge
+  sets the silhouette with no drawn edge near it: a shape cut out of open page or through a
+  wash that has no edge (rules 16 and 24). A shorter bare stretch is only reported (`look`).
 - colour: mean saturation of the final against the scan (rule 5).
 - pockets: transparent holes inside the outline of final.png. An enclosed pocket is page-toned,
   never cut open (maintainer, PR #322; upstream plate.py keeps enclosed paper too).
@@ -37,10 +41,11 @@ browning toward a gutter (page_estimate):
   two `tailoff` corridors that overlap, and a `drop` polygon whose edge runs through ink
   (a straight cut, rule 10). The other checks judge what the cut did with them.
 
-Writes qa.json, lost.jpg, erased.jpg, edge-crops.png (scan beside cut at full size round
-every `tailoff` corridor and `drop` polygon) and disclosure.md (the retouching a PR must
-name, rule 8). Exits 1 if any check fails. The checks back up a full-size look; they never
-replace one.
+Writes qa.json, lost.jpg, erased.jpg, outline.jpg (the whole plate as scan, cut and shipped on
+blue, bare protect edges in red), edge-crops.png (scan beside cut at full size round every
+`tailoff` corridor and `drop` polygon) and disclosure.md (the retouching a PR must name,
+rule 8). Exits 1 if any check fails. The checks back up a full-size look; they never replace
+one.
 """
 
 import json
@@ -61,6 +66,11 @@ LIMITS = {
     "sky_line": 6,  # a mark this many levels off a declared sky's own local tone is drawn
     "sky_drawn_px": 40,  # drawing inside all declared sky; over this fails (less is paper specks)
     "sky_open_px": 100,  # each declared sky must hold this much that the cut left transparent
+    "protect_edge": 4,  # levels between fine and broad tone that make a drawn edge
+    "protect_clear_px": 24,  # a protect edge this far from any drawn edge is bare
+    "protect_px": 3000,  # bare protect edge in one piece (the edge is about 4 px thick)
+    "protect_total_px": 8000,  # bare protect edge in all
+    "protect_look_px": 300,  # a piece this big is listed for a look, without failing
     "saturation_ratio": 1.08,
     "fringe_dark_px": 0,
     "pocket_px": 0,
@@ -269,6 +279,51 @@ def sky_drawing(crop, sky):
     drawn = np.zeros(sky.shape, bool)
     drawn[part] = sky[part] & (np.abs(tone(8) - tone(1)).max(axis=2) > LIMITS["sky_line"])
     return drawn
+
+
+def within(mask, px):
+    """Pixels within `px` of the mask, worked at half size."""
+    small = as_mask(mask).reduce(2).point(lambda v: 255 if v else 0)
+    small = small.filter(ImageFilter.MaxFilter(2 * (px // 2) + 1))
+    return np.asarray(small.resize(mask.shape[::-1])) > 0
+
+
+def bare_protect(crop, kept, dropped, protect, strong, halo):
+    """The protect edge that sets the outline with no drawn edge near it.
+
+    An edge sets the outline where open page starts within the halo's reach of it. A drawn
+    edge, however pale, is a step between fine and broad tone; a wash that fades out has none.
+    """
+    edge = protect & within(~protect, 3)
+    edge &= within(~kept & ~dropped, int(halo * 1.5 + 8))
+    step = np.abs(gblur(crop, 16) - gblur(crop, 1.5)).max(axis=2) > LIMITS["protect_edge"]
+    drawn = dense(step, sigma=1.5, share=0.4) | strong
+    return edge & ~within(drawn, LIMITS["protect_clear_px"])
+
+
+def outline_sheet(folder, crop, cut, bare, tall=1000):
+    """The whole plate as scan, cut and final at shipped size, on a colour the halo shows on."""
+    blue = (70, 110, 160)
+    tiles = [Image.fromarray(crop.astype(np.uint8), "RGB")]
+    layers = [Image.fromarray(cut, "RGBA")]
+    if (folder / "final.png").exists():
+        final = Image.open(folder / "final.png").convert("RGBA")
+        final.thumbnail((SHIPPED_PX, SHIPPED_PX))
+        layers.append(final)
+    for layer in layers:
+        tile = Image.new("RGB", layer.size, blue)
+        tile.paste(layer, (0, 0), layer)
+        tiles.append(tile)
+    if bare.any():
+        for tile in tiles[:2]:
+            tile.paste((230, 0, 0), mask=as_mask(within(bare, 4)))
+    tiles = [t.resize((max(1, round(t.width * tall / t.height)), tall)) for t in tiles]
+    sheet = Image.new("RGB", (sum(t.width + 10 for t in tiles), tall), "white")
+    x = 0
+    for tile in tiles:
+        sheet.paste(tile, (x, 0))
+        x += tile.width + 10
+    sheet.save(folder / "outline.jpg", quality=88)
 
 
 def longest_run(values):
@@ -605,6 +660,23 @@ def main(folder):
     edge_crops_sheet(folder, crop, cut, params, tails)
     results["spec"] = spec_conflicts(params, tails, ink_raw, (w, h))
 
+    bare = np.zeros((h, w), bool)
+    if params.get("protect"):
+        stats = folder / "cut-stats.json"
+        halo = json.loads(stats.read_text()).get("halo_px", 34) if stats.exists() else 34
+        protect = region(params["protect"], (w, h))
+        bare = bare_protect(crop, kept, dropped, protect, strong, halo)
+        pieces = blobs(bare, LIMITS["protect_look_px"])
+        total = int(bare.sum())
+        longest = pieces[0][0] if pieces else 0
+        results["protect"] = {
+            "ok": longest <= LIMITS["protect_px"] and total <= LIMITS["protect_total_px"],
+            "bare_px": total,
+            "longest_px": longest,
+            "look": [{"px": s, "bbox": b} for s, b in pieces[:12]],
+        }
+    outline_sheet(folder, crop, cut, bare)
+
     final_path = folder / "final.png"
     if final_path.exists():
         final = np.asarray(Image.open(final_path).convert("RGBA")).astype(np.float64)
@@ -693,7 +765,7 @@ def main(folder):
     report = {"ok": ok, "limits": LIMITS, **results, "tailoff": declared}
     (folder / "qa.json").write_text(json.dumps(report, indent=2))
     for name, r in results.items():
-        hidden = ("ok", "strong", "pale", "specks", "bbox", "blobs", "foxing", "would_fail")
+        hidden = ("ok", "strong", "pale", "specks", "bbox", "blobs", "foxing", "would_fail", "look")
         detail = {k: v for k, v in r.items() if k not in hidden}
         if name == "erased":
             detail = {"blobs": len(r["blobs"]), "foxing": len(r["foxing"])}
@@ -708,9 +780,7 @@ def main(folder):
             }
         label = "FAIL" if not r["ok"] else "warn" if r.get("warn") else "ok  "
         print(f"  {label} {name:12} {json.dumps(detail)}")
-    print(
-        f"{'PASS' if ok else 'FAIL'} {folder}  (see lost.jpg, erased.jpg, qa.json, disclosure.md)"
-    )
+    print(f"{'PASS' if ok else 'FAIL'} {folder}  (see outline.jpg, lost.jpg, erased.jpg, qa.json)")
     return ok
 
 

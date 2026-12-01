@@ -373,6 +373,30 @@ def test_rebox_refuses_a_box_edited_outside_the_journal(candidate, monkeypatch):
         boxing.propose(workspace, "Welcome Swallow", [0.2, 0.3, 0.7, 0.6], "Bird only")
 
 
+@pytest.mark.parametrize("origin", ["human", "agent"])
+def test_replace_carries_the_box_origin_through(candidate, monkeypatch, origin):
+    workspace, _, folder = candidate
+    replace(candidate)
+    monkeypatch.setattr(boxing, "measure", lambda *_: imports_cut(workspace))
+    boxing.propose(
+        workspace, "Welcome Swallow", [0.2, 0.3, 0.7, 0.6], "Bird", "any label", drawn_by=origin
+    )
+    (folder / "NOTES.md").write_text("another recipe")
+    replace(candidate)
+    with store.connect(workspace, readonly=True) as db:
+        record = boxing.show(db, "Welcome Swallow")["record"]
+    assert record["mode"] == "replace" and record["box_origin"] == origin
+    assert f"{origin}-" in record["box_method"]
+    built = review.build(workspace, "Welcome Swallow")
+    assert built["record"]["inputs"]["box_origin"] == origin
+
+
+def test_a_review_of_an_older_box_is_not_made_stale_by_its_missing_origin(candidate):
+    workspace, _, _ = candidate
+    inputs = review.build(workspace, "Welcome Swallow")["record"]["inputs"]
+    assert "box_origin" not in inputs  # this box is from upstream's editor, with no field
+
+
 def imports_cut(workspace):
     with store.connect(workspace, readonly=True) as db:
         return imports.show(db, "Welcome Swallow")["record"]["cut"]
@@ -435,6 +459,7 @@ def test_replace_follows_a_manual_cut_and_says_the_box_was_not_projected(manual_
     said = " ".join(current["disclosures"])
     assert "carried over unchanged" in said and "reprojected" not in said
     assert "not projected" in journal["box_method"] and journal["box_carried"]
+    assert journal["box_origin"] == "unknown"
     assert any("carried over unchanged" in notes for notes in events)
     assert not any("box projected" in notes for notes in events)
     # the placeholder can be redrawn, and the review names how the box got there
@@ -448,10 +473,10 @@ def test_a_projected_box_is_still_recorded_as_projected(candidate):
         journal = imports.show(db, "Welcome Swallow")["record"]
         current = cutout.show(db, workspace, "Welcome Swallow")["current"]
         events = [row["notes"] for row in db.execute("SELECT notes FROM events")]
-    assert journal["box_method"].startswith("reproject previous human box")
+    assert journal["box_method"].startswith("reprojected from a human-drawn box")
     assert not journal["box_carried"]
     assert any("Box reprojected" in line for line in current["disclosures"])
-    assert any("box projected from previous human box" in notes for notes in events)
+    assert any("box projected from the previous box" in notes for notes in events)
 
 
 @pytest.mark.parametrize("fault", ["no spec", "other scan", "no box", "not the crop"])
