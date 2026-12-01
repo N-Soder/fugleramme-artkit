@@ -132,6 +132,21 @@ def test_replace_rejects_invalid_preimage_without_writes(candidate, damage):
         assert cutout.show(db, workspace, "Welcome Swallow")["revisions"] == [1]
 
 
+@pytest.mark.parametrize("cached", [True, False])
+def test_replace_refuses_a_cut_made_from_a_cached_background_field(candidate, cached):
+    workspace, root, folder = candidate
+    before = (root / PLATE).read_bytes()
+    (folder / "cut-stats.json").write_text(json.dumps({"drawing_px": 9, "cached_bg": cached}))
+    if not cached:
+        assert replace(candidate)["phase"] == "boxed"
+        return
+    with pytest.raises(ValueError, match="without --fast"):
+        replace(candidate)
+    assert (root / PLATE).read_bytes() == before
+    with store.connect(workspace) as db:
+        assert cutout.show(db, workspace, "Welcome Swallow")["revisions"] == [1]
+
+
 def test_replace_recovers_after_first_write_without_another_revision(candidate, monkeypatch):
     workspace, root, _ = candidate
     write = revisions.atomic_write

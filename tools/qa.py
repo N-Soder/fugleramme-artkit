@@ -32,9 +32,15 @@ browning toward a gutter (page_estimate):
   loss touching the outline (a clipped tail tip, an eaten leaf edge) always fails.
 - unconnected: drawing vignette.py did not reach from a seed (rule 6). A warning only: the
   lost check judges what those pixels were.
+- spec: params.json polygons that work against each other. A warning only, printed as
+  `warn`: a `protect` polygon that a `tailoff` corridor crosses (the tailoff wins there),
+  two `tailoff` corridors that overlap, and a `drop` polygon whose edge runs through ink
+  (a straight cut, rule 10). The other checks judge what the cut did with them.
 
-Writes qa.json, lost.jpg, erased.jpg and disclosure.md (the retouching a PR must name, rule 8). Exits 1
-if any check fails. The checks back up a full-size look; they never replace one.
+Writes qa.json, lost.jpg, erased.jpg, edge-crops.png (scan beside cut at full size round
+every `tailoff` corridor and `drop` polygon) and disclosure.md (the retouching a PR must
+name, rule 8). Exits 1 if any check fails. The checks back up a full-size look; they never
+replace one.
 """
 
 import json
@@ -700,7 +706,8 @@ def main(folder):
                 "tailoff_overlap": len(r["tailoff_overlap"]),
                 "drop_on_ink": len(r["drop_on_ink"]),
             }
-        print(f"  {'ok  ' if r['ok'] else 'FAIL'} {name:12} {json.dumps(detail)}")
+        label = "FAIL" if not r["ok"] else "warn" if r.get("warn") else "ok  "
+        print(f"  {label} {name:12} {json.dumps(detail)}")
     print(
         f"{'PASS' if ok else 'FAIL'} {folder}  (see lost.jpg, erased.jpg, qa.json, disclosure.md)"
     )

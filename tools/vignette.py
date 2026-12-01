@@ -1,8 +1,14 @@
-"""Retone-don't-cut vignette cutter: vignette.py <candidate dir>  (see CUTTING.md)
+"""Retone-don't-cut vignette cutter: vignette.py <candidate dir> [--cache]  (see CUTTING.md)
 
 Reads <dir>/crop.png (plate.py's crop of the approved scan) and <dir>/params.json, writes
 <dir>/cut.png in plate.py's format (RGBA, crop coordinates, halo-toned soft edge) plus
 check.jpg and debug images. finish.py then makes final.png as usual.
+
+`--cache` is for trying `tailoff` values quickly: it keeps the background field (step 1) in
+<dir>/.vignette-bg-cache.npz and reuses it while the crop, this script and every parameter
+the field depends on are unchanged. cut-stats.json then says `"cached_bg": true`, and
+`fugart replace` refuses that candidate: the cut that is filed comes from a run without
+`--cache`, which also removes the cache file.
 
 Why not plate.py's paper flood: it decides paper by one brightness threshold, so pale
 leaves, blossom and white tail tips are "paper" and get eaten, and a painted sky cannot be
@@ -30,8 +36,8 @@ kept), tol (final background tolerance), sigma, margin, close.
 
 import hashlib
 import json
-import os
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -195,7 +201,21 @@ def tailoff(entry, D, k=0):
     return removed
 
 
-def main(folder, *, use_cache=True):
+# Everything the background field is made from besides the crop and this script. `drop`
+# belongs here: dropped pixels are not sampled, so the field beside them changes with it.
+FIELD_PARAMS = ("zone", "protect", "round", "drop", "balance", "sigma", "tol")
+CACHE = ".vignette-bg-cache.npz"
+
+
+def field_key(crop_path, p):
+    inputs = {k: p.get(k) for k in FIELD_PARAMS} | {"numpy": np.__version__}
+    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
+    for path in (crop_path, Path(__file__)):
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def main(folder, *, use_cache=False):
     p = json.loads((folder / "params.json").read_text())
     crop_path = folder / "crop.png"
     px = np.asarray(Image.open(crop_path).convert("RGB"), np.float32)
@@ -207,24 +227,22 @@ def main(folder, *, use_cache=True):
     balance = np.array(p["balance"], np.float32)
 
     # 1. the background field, by sigma-clipping toward what the page looks like locally
-    bg_inputs = {k: p.get(k) for k in ("zone", "protect", "round", "balance", "sigma", "tol")}
-    bg_key = hashlib.sha256(
-        crop_path.read_bytes() + json.dumps(bg_inputs, sort_keys=True).encode()
-    ).hexdigest()
-    cache_path = folder / ".vignette-bg-cache.npz"
+    cache_path = folder / CACHE
     cached_bg = False
     flat = None
     background = None
-    if use_cache and cache_path.is_file():
+    if not use_cache:
+        cache_path.unlink(missing_ok=True)  # a full run leaves no cache beside the cut
+    elif cache_path.is_file():
         try:
             with np.load(cache_path, allow_pickle=False) as cached:
-                if str(cached["key"]) == bg_key:
-                    flat = cached["flat"]
-                    background = cached["background"] & ~dropped
-                    cached_bg = True
-                    print("using cached background field (run --no-cache / --full for final pass)")
-        except (OSError, ValueError, KeyError):
-            flat = None
+                if str(cached["key"]) == field_key(crop_path, p):
+                    kept_flat, kept_background = cached["flat"], cached["background"]
+                    if kept_flat.shape == px.shape and kept_background.shape == (h, w):
+                        flat, background, cached_bg = kept_flat, kept_background, True
+                        print("using the cached background field; run without --cache to file")
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+            flat = None  # unreadable or cut short: made again below
     if flat is None:
         sample = zone & ~protect & ~dropped
         B = np.broadcast_to(np.median(px[sample], axis=0), px.shape)
@@ -239,7 +257,9 @@ def main(folder, *, use_cache=True):
         blend = soften(zone, 2)[..., None]
         gain = gain * (1 - blend) + local * blend
         flat = np.clip(px * gain, 0, 255)
-        np.savez(cache_path, key=np.array(bg_key), flat=flat, background=background)
+        if use_cache:
+            key = np.array(field_key(crop_path, p))
+            np.savez(cache_path, key=key, flat=flat, background=background)
 
     # 2. the drawing: whatever is not page tone now
     D = np.abs(flat - PAPER).max(axis=2)
@@ -326,18 +346,6 @@ def main(folder, *, use_cache=True):
         if arows.size and acols.size
         else [0, 0, w, h]
     )
-    tw, th = trim_bbox[2] - trim_bbox[0], trim_bbox[3] - trim_bbox[1]
-    plate_scale = min(1.0, 1200.0 / max(tw, th)) if max(tw, th) > 0 else 1.0
-    plate_pad = 40
-    plate_transform = {
-        "trim_bbox": trim_bbox,
-        "scale": plate_scale,
-        "pad": plate_pad,
-        "plate_size": [
-            round(tw * plate_scale) + 2 * plate_pad,
-            round(th * plate_scale) + 2 * plate_pad,
-        ],
-    }
     check = Image.new("RGB", size, (70, 110, 160))
     check.paste(result, (0, 0), result)
     check.save(folder / "check.png")
@@ -386,12 +394,12 @@ def main(folder, *, use_cache=True):
         "tailoff_px": int(tail.sum()),
         "crop_size": [w, h],
         "trim_bbox": trim_bbox,
-        "plate_transform": plate_transform,
         "cached_bg": cached_bg,
     }
     (folder / "cut-stats.json").write_text(json.dumps(stats, indent=2))
 
 
 if __name__ == "__main__":
-    no_cache = "--no-cache" in sys.argv[2:] or os.environ.get("FUGART_NO_CACHE") == "1"
-    main(Path(sys.argv[1]), use_cache=not no_cache)
+    if unknown := [arg for arg in sys.argv[2:] if arg != "--cache"]:
+        sys.exit(f"vignette.py <candidate dir> [--cache]; unknown: {' '.join(unknown)}")
+    main(Path(sys.argv[1]), use_cache="--cache" in sys.argv[2:])
