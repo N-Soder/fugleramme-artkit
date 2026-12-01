@@ -279,7 +279,9 @@ new cut, then writes the existing filename with native preparation helpers. A
 started replacement blocks new mutations until reconciled; retries accept only
 the journaled before/after state. Source scan/crop identity and all cut hashes
 remain checked. Its prior human box is reprojected through unchanged scan-crop
-coordinates, and the method is explicit in the fresh review fingerprint.
+coordinates, and the method is explicit in the fresh review fingerprint. After a manual
+export there are no crop coordinates to project through: the old box is carried over
+unchanged, recorded as a placeholder to check or redraw.
 
 `box --propose LEFT TOP RIGHT BOTTOM --notes TEXT` records agent-proposed geometry
 for final human review. It does not claim a human edited the box or approve art.
