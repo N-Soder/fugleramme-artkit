@@ -209,3 +209,17 @@ def test_writer_checkout_accounting_keeps_deletions_through_later_box(plates):
         assert not upstream.changed_paths(root)
         with pytest.raises(ValueError, match="journaled file changed"):
             imports.accounted_changes(db, root)
+
+
+def test_writer_adds_a_variant_only_at_the_next_free_number(plates):
+    root, workspace = plates
+    wrong = art(workspace, "add", SECOND) | {"key": "turdus-merula"}
+    with pytest.raises(ValueError, match="next free variant"):
+        shared_writer.prepare(root, workspace, [wrong], [], {})
+    fifth = "birds/turdus-merula-5.webp"
+    action = art(workspace, "add", fifth) | {"key": "turdus-merula"}
+    record = shared_writer.prepare(root, workspace, [action], [], {})
+    assert set(record["changes"]) == {f"{STYLE}/{fifth}", MANIFEST}
+    shared_writer.apply(root, workspace, record)
+    assert (root / STYLE / fifth).exists()
+    assert json.loads((root / MANIFEST).read_text())[fifth] == action["manifest_entry"]

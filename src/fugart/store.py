@@ -383,7 +383,7 @@ def shared_action(db: sqlite3.Connection, key: str) -> str | None:
 
 def artwork_editable(db: sqlite3.Connection, bird: dict) -> bool:
     action = shared_action(db, bird["key"])
-    return action != "drop" and (not bird["artwork"] or action == "replace")
+    return action != "drop" and (not bird["artwork"] or action in ("add", "replace"))
 
 
 def require_shared_reconciled(db: sqlite3.Connection, key: str | None = None) -> None:
@@ -453,7 +453,7 @@ def next_species(db: sqlite3.Connection, batch: str | None) -> dict | None:
         WHERE m.batch_id=? AND s.active=1 AND s.state='missing'
         AND (s.artwork='[]' OR EXISTS (
             SELECT 1 FROM events e WHERE e.species_key=s.key AND e.action='shared-batch-selected'
-            AND json_extract(e.notes, '$.action')='replace'))
+            AND json_extract(e.notes, '$.action') IN ('add','replace')))
         AND s.blocked_reason IS NULL ORDER BY s.records DESC, s.key LIMIT 1"""
         row = db.execute(query, (batch,)).fetchone()
     else:

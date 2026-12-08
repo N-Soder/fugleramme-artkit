@@ -304,3 +304,81 @@ def test_interrupted_drop_reconciles_and_detects_clean_reversion(mixed, monkeypa
     with pytest.raises(ValueError, match="journaled file changed"):
         shared.apply(workspace, "split", identifier)
     assert not cli(workspace, "batch", "show", "split", "--json")["shared"]["apply"]["valid"]
+
+
+def test_a_variant_files_the_next_plate_and_passes_through_final_review(mixed, monkeypatch):
+    workspace, checkout, source_path, _ = mixed
+    first = (checkout / STYLE / f"birds/{REPLACE}.webp").read_bytes()
+    selected = cli(workspace, "variant", "Common Blackbird", "--json")
+    assert selected["id"] == f"{REPLACE}-variant"
+    assert [m["shared_action"] for m in selected["members"]] == ["add"]
+    with store.connect(workspace, readonly=True) as db:
+        plan = shared.selection(db, f"{REPLACE}-variant")
+        assert store.next_species(db, f"{REPLACE}-variant")["key"] == REPLACE
+    assert plan["actions"][0]["target"] == f"birds/{REPLACE}-2.webp"
+    assert not cli(workspace, "variant", "Common Blackbird", "--json")["created"]
+
+    source = file_source(workspace, source_path, REPLACE, "Turdus merula")
+    sources.approve(workspace, REPLACE, source["revision"], "Test reviewer", "Fixture")
+    fetch.acquire(workspace, REPLACE)
+    accept_crop(workspace, REPLACE, [0, 0, 800, 700])
+    cutout.run(workspace, REPLACE, None, None, "Approved crop fixture")
+    prepared = shared.prepare(workspace, f"{REPLACE}-variant")
+    assert set(prepared["record"]["writer"]["changes"]) == {
+        f"{STYLE}/birds/{REPLACE}-2.webp",
+        MANIFEST,
+    }
+    shared.apply(workspace, f"{REPLACE}-variant", prepared["operation"])
+    assert (checkout / STYLE / f"birds/{REPLACE}.webp").read_bytes() == first
+    assert (checkout / STYLE / f"birds/{REPLACE}-2.webp").exists()
+    manifest = json.loads((checkout / MANIFEST).read_text())
+    assert f"birds/{REPLACE}.webp" in manifest and f"birds/{REPLACE}-2.webp" in manifest
+    boxing.propose(workspace, REPLACE, [0.1, 0.2, 0.8, 0.9], "Fixture box")
+    geometry = json.loads((checkout / GEOMETRY).read_text())
+    assert f"birds/{REPLACE}-2.webp" in geometry and f"birds/{REPLACE}.webp" in geometry
+
+    def native(_root, _workspace, script, *args):
+        target = Path(args[0])
+        if script.endswith("build.py"):
+            (target / "birds.js").write_text("window.BIRDS=[];")
+            (target / "index.html").write_text("fixture")
+        else:
+            target.mkdir()
+            (target / "web.png").write_bytes(b"web fixture")
+            (target / "panel.png").write_bytes(b"panel fixture")
+        return {"returncode": 0, "stdout": "", "stderr": ""}
+
+    monkeypatch.setattr(review.upstream, "native", native)
+    built = review.build(workspace, REPLACE)
+    review.approve(workspace, REPLACE, built["id"], "Test reviewer", "Reviewed fixture")
+    assert cli(workspace, "show", REPLACE, "--json")["state"] == "approved"
+
+
+def test_a_variant_needs_a_bird_that_has_a_plate_and_is_one_per_bird(mixed):
+    workspace, _, _, _ = mixed
+    assert "has no plate yet" in cli(workspace, "variant", "Eastern Rosella", ok=False)
+    cli(workspace, "variant", "Common Blackbird", "--json")
+    second = cli(workspace, "variant", "Common Blackbird", "--batch", "another", ok=False)
+    assert f"already in batch {REPLACE}-variant" in second
+
+
+def test_a_variant_refuses_to_prepare_once_upstream_numbering_moved(mixed, monkeypatch):
+    workspace, _, source_path, _ = mixed
+    cli(workspace, "variant", "Common Blackbird", "--json")
+    source = file_source(workspace, source_path, REPLACE, "Turdus merula")
+    sources.approve(workspace, REPLACE, source["revision"], "Test reviewer", "Fixture")
+    fetch.acquire(workspace, REPLACE)
+    accept_crop(workspace, REPLACE, [0, 0, 800, 700])
+    cutout.run(workspace, REPLACE, None, None, "Approved crop fixture")
+    native = upstream.inventory
+
+    def another_plate(*args, **kwargs):
+        snapshot = native(*args, **kwargs)
+        for row in snapshot["rows"]:
+            if row["key"] == REPLACE:
+                row["row"]["plates"].append(f"classic/birds/{REPLACE}-2.webp")
+        return snapshot
+
+    monkeypatch.setattr(upstream, "inventory", another_plate)
+    with pytest.raises(ValueError, match="no longer its next free plate"):
+        shared.prepare(workspace, f"{REPLACE}-variant")

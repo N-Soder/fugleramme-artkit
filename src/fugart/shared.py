@@ -85,7 +85,7 @@ def read_plan(path: Path) -> tuple[list[dict], list[list[str]]]:
         ):
             raise ValueError("each action needs a species and add, replace or drop")
         if item["action"] == "add" and "target" in item:
-            raise ValueError("add has no target; the native species key names the new plate")
+            raise ValueError("add has no target; it files the species' next free plate")
         if item["action"] != "add" and (
             not isinstance(item.get("target"), str) or not item["target"]
         ):
@@ -105,8 +105,17 @@ def read_plan(path: Path) -> tuple[list[dict], list[list[str]]]:
     return actions, normalized
 
 
-def action_target(key: str, item: dict) -> str:
-    target = item.get("target", f"birds/{key}.webp")
+def next_variant(key: str, plates: list[str]) -> str:
+    """The plate an `add` files: the species' first, or after a covered bird's last variant.
+
+    Numbering matches upstream's add_bird.py: "<key>.webp", then "-2", "-3", with no gaps.
+    The writer checks the checkout agrees before it stages anything.
+    """
+    return f"birds/{key}.webp" if not plates else f"birds/{key}-{len(plates) + 1}.webp"
+
+
+def action_target(key: str, item: dict, plates: list[str]) -> str:
+    target = item.get("target") or next_variant(key, plates)
     extensions = r"webp|png" if item["action"] == "drop" else "webp"
     if not re.fullmatch(
         rf"birds/{re.escape(key)}(?:-(?:[2-9]|[1-9]\d+))?\.(?:{extensions})", target
@@ -116,8 +125,28 @@ def action_target(key: str, item: dict) -> str:
 
 
 def create(workspace: Path, batch: str, path: Path) -> dict:
-    store.validate_batch_id(batch)
     selected, pairs = read_plan(path)
+    return _create(workspace, batch, selected, pairs)
+
+
+def variant(workspace: Path, species: str, batch: str | None = None) -> dict:
+    """A one-action batch filing another plate for a bird that already has one (#23).
+
+    It is an `add` like any other, so the bird goes through source approval, crop, cut,
+    `batch prepare`, `batch apply`, box and review. A species is in one batch per
+    workspace, so this files one variant per bird.
+    """
+    return _create(workspace, batch, [{"species": species, "action": "add"}], [], variant=True)
+
+
+def _create(
+    workspace: Path,
+    batch: str | None,
+    selected: list[dict],
+    pairs: list[list[str]],
+    *,
+    variant: bool = False,
+) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         settings = store.config(db)
@@ -128,14 +157,21 @@ def create(workspace: Path, batch: str, path: Path) -> dict:
         native_rows = {}
         for item, native in zip(selected, snapshot["rows"], strict=True):
             key = native["key"]
+            if variant:
+                if not classic_plates(native):
+                    raise ValueError(
+                        f"{key} has no plate yet; select it with fugart batch create instead"
+                    )
+                batch = batch or f"{key}-variant"
             if key in normalized:
                 raise ValueError("shared batch species must be unique (including aliases)")
             normalized[key] = {
                 "key": key,
                 "action": item["action"],
-                "target": action_target(key, item),
+                "target": action_target(key, item, classic_plates(native)),
             }
             native_rows[key] = native
+        store.validate_batch_id(batch)
         actions = sorted(normalized.values(), key=lambda item: item["key"])
         plan = {"batch": batch, "actions": actions, "remove_shared": pairs}
         if db.execute("SELECT 1 FROM batches WHERE id=?", (batch,)).fetchone():
@@ -186,10 +222,8 @@ def create(workspace: Path, batch: str, path: Path) -> dict:
             native = native_rows[key]
             plates = classic_plates(native)
             if item["action"] == "add":
-                if plates:
-                    raise ValueError(
-                        f"{key} is already covered; choose an exact replace or drop target"
-                    )
+                if item["target"] != next_variant(key, plates):
+                    raise ValueError(f"{item['target']} is not the next free plate of {key}")
             elif f"classic/{item['target']}" not in plates:
                 raise ValueError(f"{item['target']} is not an existing classic plate of {key}")
             row = native["row"]
@@ -309,8 +343,13 @@ def prepare(workspace: Path, batch: str) -> dict:
             plates = classic_plates(row)
             if row["key"] != action["key"]:
                 raise ValueError(f"native species key changed for {action['key']}")
-            if action["action"] == "add" and plates:
-                raise ValueError(f"{action['key']} is now covered upstream")
+            if action["action"] == "add" and action["target"] != next_variant(
+                action["key"], plates
+            ):
+                raise ValueError(
+                    f"{action['key']}'s plates changed upstream; "
+                    f"{action['target']} is no longer its next free plate"
+                )
             if action["action"] != "add" and f"classic/{action['target']}" not in plates:
                 raise ValueError(f"native catalog no longer has {action['target']}")
         writer = shared_writer.prepare(root, workspace, actions, plan["remove_shared"], baseline)
