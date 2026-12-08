@@ -255,6 +255,96 @@ def _create(
         return store.show_batch(db, batch) | {"created": True}
 
 
+PERCH_NAME = re.compile(r"[a-z]+(?:-[a-z]+)*")
+
+
+def is_perch(action: dict) -> bool:
+    return action["target"].startswith("perches/")
+
+
+def perch(
+    workspace: Path,
+    name: str,
+    plant: str,
+    region: str,
+    *,
+    common: str | None = None,
+    batch: str | None = None,
+) -> dict:
+    """A one-action batch adding a bare perch, `perches/<name>.webp` (#22).
+
+    A perch is named for its plant and part, as upstream's are ("banksia-branch"), and
+    carries the region its plant is native to. It goes through the same source approval,
+    crop, cut, `batch prepare`, `batch apply` and review as a bird, without a box.
+    """
+    name = name.strip()
+    if not PERCH_NAME.fullmatch(name) or "-" not in name:
+        raise ValueError(
+            "a perch name is the plant and part in lowercase words with hyphens, "
+            "such as banksia-branch"
+        )
+    if not plant.strip():
+        raise ValueError("a perch needs the plant's scientific name")
+    batch = batch or f"{name}-perch"
+    store.validate_batch_id(batch)
+    target = f"perches/{name}.webp"
+    item = {"key": name, "action": "add", "target": target}
+    plan = {"batch": batch, "actions": [item], "remove_shared": []}
+    with store.mutation_lock(workspace), store.connect(workspace) as db:
+        store.require_operations(db)
+        store.require_perches(db)
+        root = Path(store.config(db)["upstream_path"])
+        upstream.validate_checkout(root, workspace)
+        regions = upstream.perch_regions(root)
+        if region not in regions:
+            raise ValueError(f"unknown perch region {region}; one of {', '.join(regions)}")
+        if db.execute("SELECT 1 FROM batches WHERE id=?", (batch,)).fetchone():
+            if selection(db, batch) != plan:
+                raise ValueError(f"batch {batch} already has a different selection")
+            return store.show_batch(db, batch) | {"created": False}
+        if db.execute("SELECT 1 FROM species WHERE key=?", (name,)).fetchone():
+            raise ValueError(f"{name} already names a bird or perch in this workspace")
+        if (root / "assets/artwork/classic" / target).exists():
+            raise ValueError(f"{target} already exists upstream; choose another name")
+        imports.accounted_changes(db, root)
+        snapshot_revision = upstream.run(["git", "rev-parse", "HEAD"], root)
+        now = datetime.now(UTC).isoformat()
+        provenance = {
+            "scope": "Explicit perch selection",
+            "batch": batch,
+            "perch": {"name": name, "plant": plant.strip(), "region": region},
+        }
+        run = db.execute(
+            """INSERT INTO inventory_runs (fingerprint, checklist_json, checklist_sha256,
+            upstream_revision, upstream_dirty, upstream_fingerprint, created_at,
+            total, covered, missing) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, 1)""",
+            (
+                review.fingerprint({"plan": plan, "upstream": snapshot_revision}),
+                json.dumps(provenance),
+                review.fingerprint(provenance),
+                snapshot_revision,
+                bool(upstream.changed_paths(root)),
+                snapshot_revision,
+                now,
+            ),
+        ).lastrowid
+        db.execute(
+            """INSERT INTO species (key, scientific_name, common_name, label_names, records,
+            artwork, state, inventory_run, kind, region)
+            VALUES (?, ?, ?, '[]', 0, '[]', 'missing', ?, 'perch', ?)""",
+            (name, plant.strip(), (common or name.replace("-", " ")).strip(), run, region),
+        )
+        db.execute("INSERT INTO batches VALUES (?, ?, ?)", (batch, snapshot_revision, now))
+        db.execute("INSERT INTO batch_members VALUES (?, ?)", (batch, name))
+        db.execute(
+            "INSERT INTO events (species_key,batch_id,action,created_at,notes) "
+            "VALUES (?, ?, 'shared-batch-selected', ?, ?)",
+            (name, batch, now, json.dumps(item)),
+        )
+        save(db, name, "shared-plan", "complete", plan)
+        return store.show_batch(db, batch) | {"created": True}
+
+
 def classic_plates(native: dict) -> list[str]:
     return [plate for plate in native["row"]["plates"] if plate.startswith("classic/birds/")]
 
@@ -293,15 +383,18 @@ def inputs(db: sqlite3.Connection, workspace: Path, plan: dict) -> tuple[list[di
         ):
             raise ValueError(f"{key} needs comparison files from its current human-accepted crop")
         image = files["final"]
+        entry = {
+            "source": source["record"]["source_key"],
+            "url": source["record"]["plate_url"],
+        }
+        if bird.get("kind") == "perch":
+            entry["region"] = bird["region"]
         prepared.append(
             action
             | {
                 "image": image["path"],
                 "image_sha256": image["sha256"],
-                "manifest_entry": {
-                    "source": source["record"]["source_key"],
-                    "url": source["record"]["plate_url"],
-                },
+                "manifest_entry": entry,
             }
         )
         evidence[key] = {
@@ -338,8 +431,13 @@ def prepare(workspace: Path, batch: str) -> dict:
         ).fetchone():
             raise ValueError("reconcile pending imports and boxes before preparing the batch")
         actions, evidence = inputs(db, workspace, plan)
-        native = upstream.inventory(root, [a["key"] for a in actions], identifiers=True)
-        for action, row in zip(actions, native["rows"], strict=True):
+        birds = [action for action in actions if not is_perch(action)]
+        rows = (
+            upstream.inventory(root, [a["key"] for a in birds], identifiers=True)["rows"]
+            if birds
+            else []
+        )
+        for action, row in zip(birds, rows, strict=True):
             plates = classic_plates(row)
             if row["key"] != action["key"]:
                 raise ValueError(f"native species key changed for {action['key']}")

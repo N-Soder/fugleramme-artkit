@@ -72,9 +72,20 @@ OPERATION_SCHEMA = """CREATE TABLE operations (
     id INTEGER PRIMARY KEY, species_key TEXT NOT NULL REFERENCES species(key),
     kind TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('started','complete','failed')),
     record_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+# A perch (#22) is a row like a bird, so its sources, cuts and imports work the same way.
+# `kind` is 'bird' or 'perch'; `region` is a perch's upstream region, NULL for a bird.
+PERCH_SCHEMA = (
+    "ALTER TABLE species ADD COLUMN kind TEXT NOT NULL DEFAULT 'bird'",
+    "ALTER TABLE species ADD COLUMN region TEXT",
+)
 # The statements that take a workspace from each schema version to the next.
-MIGRATIONS = {"1": SOURCE_SCHEMA, "2": (ARTIFACT_SCHEMA,), "3": (OPERATION_SCHEMA,)}
-LATEST = "4"
+MIGRATIONS = {
+    "1": SOURCE_SCHEMA,
+    "2": (ARTIFACT_SCHEMA,),
+    "3": (OPERATION_SCHEMA,),
+    "4": PERCH_SCHEMA,
+}
+LATEST = "5"
 BLOCK_REASONS = (
     "source-unavailable",
     "taxonomy-ambiguity",
@@ -170,6 +181,20 @@ def require_artifacts(db: sqlite3.Connection) -> None:
 def require_operations(db: sqlite3.Connection) -> None:
     if int(config(db)["schema_version"]) < 4:
         raise ValueError("imports need schema 4; run fugart migrate (creates a backup)")
+
+
+def has_perches(db: sqlite3.Connection) -> bool:
+    return int(config(db)["schema_version"]) >= 5
+
+
+def require_perches(db: sqlite3.Connection) -> None:
+    if not has_perches(db):
+        raise ValueError("perches need schema 5; run fugart migrate (creates a backup)")
+
+
+def birds_only(db: sqlite3.Connection, alias: str = "") -> str:
+    """A WHERE clause fragment leaving perches out, where the schema has them."""
+    return f" AND {alias}kind='bird'" if has_perches(db) else ""
 
 
 def migrate(workspace: Path) -> dict:
@@ -288,9 +313,13 @@ def refresh(workspace: Path, path: Path) -> dict:
                 ),
             )
             run_id = cursor.lastrowid
-        db.execute("""UPDATE species SET active=0 WHERE key NOT IN (
+        # A checklist lists birds. Perches and birds picked for a shared batch stay active.
+        db.execute(
+            """UPDATE species SET active=0 WHERE key NOT IN (
             SELECT species_key FROM events WHERE action='shared-batch-selected'
-        )""")
+        )"""
+            + birds_only(db)
+        )
         dropping = {
             row[0]
             for row in db.execute(
@@ -415,7 +444,9 @@ def effective_species(db: sqlite3.Connection, rows, reading=None) -> list[dict]:
 
 def status(db: sqlite3.Connection, reading=None) -> dict:
     settings = config(db)
-    birds = effective_species(db, db.execute("SELECT * FROM species WHERE active=1"), reading)
+    birds = effective_species(
+        db, db.execute("SELECT * FROM species WHERE active=1" + birds_only(db)), reading
+    )
     covered = sum(bool(bird["artwork"]) for bird in birds)
     phases = {}
     for bird in birds:

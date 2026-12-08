@@ -302,9 +302,18 @@ def relative(workspace: Path, path: Path) -> str | None:
 
 
 def waiting_at(db, key: str, phase: str | None) -> str:
-    """The gate a bird waits at. A fetched scan waits for its crop, then for its cut."""
+    """The gate a bird waits at. A fetched scan waits for its crop, then for its cut.
+
+    A perch has no box, so once imported it waits for its final review.
+    """
     if phase == "downloaded" and not crops.accepted(db, key):
         return "crop"
+    if (
+        phase == "imported"
+        and store.has_perches(db)
+        and db.execute("SELECT 1 FROM species WHERE key=? AND kind='perch'", (key,)).fetchone()
+    ):
+        return "final"
     return WAITING.get(phase or "", "source")
 
 
@@ -376,6 +385,8 @@ def bird(workspace: Path, key: str) -> dict:
         "key": key,
         "common_name": about["common_name"],
         "scientific_name": about["scientific_name"],
+        "kind": about.get("kind", "bird"),
+        "region": about.get("region"),
         "batch": about["batch"],
         "phase": phase,
         "blocked": about["blocked_reason"],

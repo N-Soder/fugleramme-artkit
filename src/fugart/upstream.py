@@ -1,5 +1,6 @@
 """Read a separate checkout using Fugleramme's own species/name helpers."""
 
+import ast
 import hashlib
 import json
 import os
@@ -80,6 +81,23 @@ for name in query['names']:
                    'label_names': labels.get(key, []), 'ambiguous': keys if len(keys) > 1 else []})
 print(json.dumps(result))
 """
+
+
+def perch_regions(root: Path) -> dict[str, str]:
+    """Upstream's perch regions (`names.PERCH_REGIONS`, #433), read from the checkout.
+
+    Read as a literal rather than imported, so selecting a perch needs no native environment.
+    """
+    tree = ast.parse((root / "src/fugleramme/names.py").read_text())
+    for node in tree.body:
+        target = node.target if isinstance(node, ast.AnnAssign) else None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        if isinstance(target, ast.Name) and target.id == "PERCH_REGIONS" and node.value:
+            regions = ast.literal_eval(node.value)
+            if isinstance(regions, dict) and regions:
+                return regions
+    raise ValueError("this checkout has no perch regions (names.PERCH_REGIONS); update it")
 
 
 def inventory(root: Path, names: list[str], *, identifiers: bool = False) -> dict:

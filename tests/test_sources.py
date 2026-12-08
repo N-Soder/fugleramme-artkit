@@ -133,9 +133,11 @@ def test_schema_one_migration_preserves_backlog_and_makes_backup(initialized, tm
             "sources",
         ]:
             db.execute(f"DROP TABLE IF EXISTS {name}")
+        db.execute("ALTER TABLE species DROP COLUMN kind")
+        db.execute("ALTER TABLE species DROP COLUMN region")
         db.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
     result = cli(initialized, "migrate", "--json")
-    assert (result["schema_version"], result["changed"]) == (4, True)
+    assert (result["schema_version"], result["changed"]) == (5, True)
     assert Path(result["backup"]).is_file()
     with sqlite3.connect(result["backup"]) as backup:
         assert (

@@ -222,6 +222,8 @@ def run(workspace: Path, identifier: str, port: int = 8081) -> dict:
         store.require_operations(db)
         store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
+        if bird.get("kind") == "perch":
+            raise ValueError("a perch has no box; the page draws it alone (review build is next)")
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
         if pending := db.execute(PENDING, (bird["key"],)).fetchone():
@@ -293,6 +295,8 @@ def propose(
         store.require_operations(db)
         store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
+        if bird.get("kind") == "perch":
+            raise ValueError("a perch has no box; the page draws it alone (review build is next)")
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
         pending = db.execute(PENDING, (bird["key"],)).fetchone()

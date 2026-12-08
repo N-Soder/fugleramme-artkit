@@ -263,9 +263,19 @@ def prepare(
             raise ValueError(f"only one shared plate action per species: {key}")
         keys.add(key)
         targets.add(target)
-        variants = _variants(root, key)
         path = f"{STYLE}/{target}"
-        if kind == "add":
+        perch = target.startswith("perches/")
+        variants = [] if perch else _variants(root, key)
+        if perch:
+            # A perch is named for its plant, not numbered: it is new or it is refused.
+            if kind != "add" or target != f"perches/{key}.webp":
+                raise ValueError(f"a perch is only added, as perches/{key}.webp: {target}")
+            if "region" not in action["manifest_entry"]:
+                raise ValueError(f"a perch's manifest entry needs its region: {target}")
+            if _read(_checkout_file(root, path)) is not None or target in manifest:
+                raise ValueError(f"{target} already exists upstream")
+            originals[path] = None
+        elif kind == "add":
             if target != _variant(key, len(variants) + 1, ".webp"):
                 raise ValueError(f"add files the next free variant of {key}, not {target}")
             if target in manifest or target in geometry:

@@ -34,6 +34,10 @@ KINDS = {
     "log.json": "log",
 }
 FAILURES = (ValueError, OSError, subprocess.SubprocessError)
+PERCH_PREVIEW = (
+    "import sys; from pathlib import Path; from tools.add_bird import prepare, preview; "
+    'p = Path(sys.argv[1]); preview(prepare(p / "final.png"), p / "preview.png")'
+)
 
 
 def approved_scan(db: sqlite3.Connection, workspace: Path, bird: dict) -> tuple[dict, dict]:
@@ -226,10 +230,20 @@ def run(
         settings = store.config(db)
         root = Path(settings["upstream_path"])
         upstream.validate_checkout(root, workspace)
-        # --key skips add_bird's interactive search, so the native helpers confirm it first.
-        native = upstream.inventory(root, [bird["scientific_name"]])
-        if native["rows"][0]["key"] != bird["key"]:
-            raise ValueError("upstream no longer files this species under its key; rerun inventory")
+        perch = bird.get("kind") == "perch"
+        if perch:
+            # A perch has no BirdNET key to confirm; it is filed under its own name.
+            native = {
+                "revision": upstream.run(["git", "rev-parse", "HEAD"], root),
+                "dirty": bool(upstream.changed_paths(root)),
+            }
+        else:
+            # --key skips add_bird's interactive search, so the native helpers confirm it.
+            native = upstream.inventory(root, [bird["scientific_name"]])
+            if native["rows"][0]["key"] != bird["key"]:
+                raise ValueError(
+                    "upstream no longer files this species under its key; rerun inventory"
+                )
         revision, folder = allocate(db, workspace, bird["key"])
         job = {
             "workspace": workspace,
@@ -290,23 +304,28 @@ def run(
         )
         db.commit()
         try:
-            tool(
-                job,
-                ADD_BIRD,
-                str(image),
-                "--style",
-                settings["style"],
-                "--key",
-                bird["key"],
-                "--source",
-                source["record"]["source_key"],
-                "--url",
-                source["record"]["plate_url"],
-                "--preview",
-                str(folder / "preview.png"),
-                "--dry-run",
-                expect="preview.png",
-            )
+            if perch:
+                # add_bird.py files birds only; its own prepare and preview show the perch
+                # on the page's paper, as they do a bird.
+                tool(job, "-c", PERCH_PREVIEW, str(folder), expect="preview.png")
+            else:
+                tool(
+                    job,
+                    ADD_BIRD,
+                    str(image),
+                    "--style",
+                    settings["style"],
+                    "--key",
+                    bird["key"],
+                    "--source",
+                    source["record"]["source_key"],
+                    "--url",
+                    source["record"]["plate_url"],
+                    "--preview",
+                    str(folder / "preview.png"),
+                    "--dry-run",
+                    expect="preview.png",
+                )
         except FAILURES as error:
             failure = fail(db, job, "preview-failed", error)
             register(db, workspace, job, final=True)

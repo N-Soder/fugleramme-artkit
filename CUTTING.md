@@ -285,6 +285,18 @@ follow rule 24. Check where each remaining perch ends on the original plate.
     edge. The fade used the plate’s own ragged ground edge as a mask. Only the existing
     paint faded toward the page. Disclose the removed bird and the fade.
 
+## Perches
+
+Upstream has no written rules for perches yet. These follow the perches it ships and TN-1's
+cut of a Curtis banksia (#22), and the rules above still apply.
+
+- The plant is the subject. Keep the whole spray as drawn: stem, leaves, flowers and fruit,
+  so the branch ends where the artist ended it (rules 1 and 10).
+- Botanical plates add numbered dissections, a plate number, a caption and the name in
+  print. `drop` each one; they are not part of the plant on the page.
+- Text printed on the back of the page can show through, as it did on TN-1's Curtis plate.
+  Raise `t0` and `t1` rather than drawing around it; `20` and `32` cleared it there.
+
 ## How to recut with vignette.py
 
 `fugart crop start <species> <folder>` starts a candidate from the accepted crop: its
