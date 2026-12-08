@@ -34,14 +34,29 @@ def withdrawn(db: sqlite3.Connection, key: str) -> int:
     return row[0] or 0
 
 
-def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
+def accounted_changes(
+    db: sqlite3.Connection, root: Path, head: str | None = None
+) -> dict[str, str | None]:
     """Verify whole files against HEAD plus completed journal entries, never just paths."""
     if db.execute("SELECT 1 FROM operations WHERE kind='replace' AND state='started'").fetchone():
         raise ValueError("pending replacement must be reconciled first")
     if db.execute("SELECT 1 FROM operations WHERE kind='withdraw' AND state='started'").fetchone():
         raise ValueError("pending withdrawal must be reconciled first; rerun fugart withdraw")
+    if db.execute(
+        "SELECT 1 FROM operations WHERE kind='shared-apply' AND state='started'"
+    ).fetchone():
+        raise ValueError("pending shared plate apply must be reconciled first; rerun batch apply")
     changed = upstream.changed_paths(root)
-    if not changed:
+    if head is None:
+        head = upstream.run(["git", "rev-parse", "HEAD"], root)
+    if (
+        not changed
+        and not db.execute(
+            "SELECT 1 FROM operations WHERE kind='shared-apply' AND state='complete' "
+            "AND json_extract(record_json, '$.writer.upstream_revision')=?",
+            (head,),
+        ).fetchone()
+    ):
         return {}
     expected = {}
     hashes = {}
@@ -56,6 +71,19 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
         "SELECT kind, record_json FROM operations WHERE state='complete' ORDER BY id"
     ):
         made = json.loads(row["record_json"])
+        if row["kind"] == "shared-apply":
+            writer = made["writer"]
+            if writer["upstream_revision"] != head:
+                continue
+            hashes.update({path: item["after"] for path, item in writer["changes"].items()})
+            for path, delta in writer["entries"].items():
+                entries = entries_of(path)
+                for key, value in delta.items():
+                    if value is None:
+                        entries.pop(key, None)
+                    else:
+                        entries[key] = value
+            continue
         if row["kind"] in ("import", "replace"):
             hashes[made["plate"]] = made["plate_sha256"]
             path, key, entry = made["manifest"], made["manifest_key"], made["manifest_entry"]
@@ -65,6 +93,7 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
             # A withdrawal takes the bird's plate out and puts its entries back as they were.
             hashes.pop(made["plate"], None)
             for restored in made["restores"]:
+                hashes.pop(restored["path"], None)
                 entries = entries_of(restored["path"])
                 if restored["entry"] is None:
                     entries.pop(restored["key"], None)
@@ -74,12 +103,15 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
         else:
             continue
         entries_of(path)[key] = entry
+        if row["kind"] != "replace":
+            hashes.pop(path, None)
         if row["kind"] == "replace":
             entries_of(made["geometry"])[made["geometry_key"]] = made["geometry_entry"]
+            hashes.pop(made["geometry"], None)
     try:
         for path, digest in hashes.items():
-            if sources.sha256(root / path) != digest:
-                raise ValueError(f"journaled plate changed: {path}")
+            if upstream.file_hash(root / path) != digest:
+                raise ValueError(f"journaled file changed: {path}")
         for path, entries in expected.items():
             if not entries and path not in changed and not (root / path).exists():
                 continue  # a file a withdrawal removed again, absent at HEAD too
@@ -87,7 +119,7 @@ def accounted_changes(db: sqlite3.Connection, root: Path) -> dict[str, str]:
                 raise ValueError(f"unaccounted entries in {path}")
         if extra := sorted(set(changed) - (hashes.keys() | expected.keys())):
             raise ValueError(f"paths outside completed journals: {', '.join(extra)}")
-        return {path: sources.sha256(root / path) for path in changed}
+        return {path: upstream.file_hash(root / path) for path in changed}
     except (OSError, ValueError, TypeError) as error:
         raise ValueError(
             f"upstream checkout has uncommitted changes not accounted for: {error}"
@@ -195,13 +227,13 @@ def observe(root: Path, record: dict) -> str:
     baseline = record.get("changed_before", {})
     try:
         if changed == sorted(baseline) and all(
-            sources.sha256(root / path) == digest for path, digest in baseline.items()
+            upstream.file_hash(root / path) == digest for path, digest in baseline.items()
         ):
             return "untouched"
         for path, digest in baseline.items():
-            if path != record["manifest"] and sources.sha256(root / path) != digest:
+            if path != record["manifest"] and upstream.file_hash(root / path) != digest:
                 return f"previously journaled file changed during import: {path}"
-    except OSError as error:
+    except (OSError, ValueError) as error:
         return f"unreadable previous import: {error}"
     if changed != sorted(set(baseline) | {record["plate"], record["manifest"]}):
         return f"expected a new plate and its manifest entry, found: {', '.join(changed)}"
@@ -261,7 +293,10 @@ def settle(db: sqlite3.Connection, root: Path, key: str, operation: int, record:
 def run(workspace: Path, identifier: str) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
+        store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
+        if store.shared_action(db, bird["key"]):
+            raise ValueError("shared plate actions are filed together with fugart batch apply")
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
         if pending := db.execute(PENDING, (bird["key"],)).fetchone():
@@ -282,7 +317,7 @@ def show(db: sqlite3.Connection, identifier: str) -> dict | None:
         return None
     key = store.find_species(db, identifier)["key"]
     row = db.execute(
-        "SELECT * FROM operations WHERE species_key=? AND kind IN ('import','replace') AND id>? "
+        "SELECT * FROM operations WHERE species_key=? AND kind IN ('import','replace','shared-import') AND id>? "
         "ORDER BY id DESC LIMIT 1",
         (key, withdrawn(db, key)),
     ).fetchone()

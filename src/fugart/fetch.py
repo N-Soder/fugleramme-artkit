@@ -157,7 +157,7 @@ def promote(workspace: Path, job: dict) -> None:
 def complete(db, source: dict, key: str, record: dict) -> None:
     db.execute("BEGIN IMMEDIATE")
     bird = store.find_species(db, key)
-    if not bird["active"] or bird["blocked_reason"] or bird["artwork"]:
+    if not bird["active"] or bird["blocked_reason"] or not store.artwork_editable(db, bird):
         raise ValueError("bird became inactive or blocked; acquisition retained for recovery")
     db.execute(
         "INSERT INTO downloads VALUES (?, ?, ?)",
@@ -181,8 +181,9 @@ def acquire(workspace: Path, identifier: str) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_sources(db)
         bird = store.find_species(db, identifier)
-        if not bird["active"] or bird["blocked_reason"] or bird["artwork"]:
-            raise ValueError("fetch requires an active, unblocked bird missing artwork")
+        store.require_shared_reconciled(db, bird["key"])
+        if not bird["active"] or bird["blocked_reason"] or not store.artwork_editable(db, bird):
+            raise ValueError("fetch requires an active, unblocked bird eligible for a source")
         source = sources.current(db, bird["key"])
         if (
             not source

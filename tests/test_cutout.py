@@ -289,3 +289,27 @@ def test_rotate_rejects_anything_but_quarter_turns(downloaded):
     spec = write_spec(workspace, scan, rotate=45)
     assert "rotate" in cutout(workspace, "--spec", str(spec), "--notes", "x", ok=False)
     assert phase(workspace) == "downloaded"
+
+
+def test_initial_vignette_candidate_preserves_recipe_and_checks_crop(downloaded, tmp_path):
+    workspace, scan = downloaded
+    write_spec(workspace, scan)
+    folder = tmp_path / "candidate"
+    crops.start(workspace, "Welcome Swallow", folder)
+    with Image.open(folder / "crop.png") as crop:
+        cut = crop.convert("RGBA")
+        cut.save(folder / "cut.png")
+        cut.save(folder / "final.png")
+    (folder / "cut-stats.json").write_text('{"cached_bg": true}')
+    (folder / "qa.json").write_text('{"ok": true}')
+    (folder / "disclosure.md").write_text("Removed the other species.\n")
+    assert "without --fast" in cutout(workspace, "--candidate", str(folder), ok=False)
+    (folder / "cut-stats.json").write_text('{"cached_bg": false}')
+    result = cutout(workspace, "--candidate", str(folder))
+    assert result["intact"] and result["phase"] == "needs-review"
+    assert result["disclosures"] == ["Removed the other species."]
+    assert (workspace / result["path"] / "params.json").read_bytes() == (
+        folder / "params.json"
+    ).read_bytes()
+    Image.new("RGB", (8, 8)).save(folder / "crop.png")
+    assert "differs from the native crop" in cutout(workspace, "--candidate", str(folder), ok=False)

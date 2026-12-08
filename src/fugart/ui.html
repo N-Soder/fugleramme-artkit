@@ -257,6 +257,7 @@ const QA = {
   pockets: ["Pockets", "every enclosed pocket page-toned"],
   floating: ["Floating parts", "one connected piece"],
   unconnected: ["Unconnected ink", "dropped specks (warning only)"],
+  wash_fade: ["Painted edge fade", "scan texture used to fade the declared edge"],
   spec: ["Spec conflicts", "protect, tailoff and drop polygons that collide (warning only)"],
 };
 const $ = (s, el = document) => el.querySelector(s);
@@ -310,10 +311,10 @@ function renderNav() {
   $("#nav").innerHTML = o.batches.map((b) => `
     <h2><span>${esc(b.id)}</span><a href="#batch/${encodeURIComponent(b.id)}">${b.ready ? "PR ready →" : "PR"}</a></h2>
     ${b.members.map((m) => `
-      <a class="navbird ${route[0] === "bird" && route[1] === m.key ? "on" : ""}" href="#bird/${encodeURIComponent(m.key)}">
+      <a class="navbird ${route[0] === "bird" && route[1] === m.key ? "on" : ""}" href="${m.shared_action === "drop" ? "#batch/" + encodeURIComponent(b.id) : "#bird/" + encodeURIComponent(m.key)}">
         <div class="n"><span>${esc(m.common_name)}</span>${m.open_feedback ? `<span class="flag">${m.open_feedback} note${m.open_feedback > 1 ? "s" : ""}</span>` : ""}</div>
-        <div class="s">${esc(m.scientific_name)}</div>
-        <div class="dots">${GATES.map(([g]) => `<i class="${m.gates[g]}" title="${g}: ${m.gates[g]}"></i>`).join("")}</div>
+        <div class="s">${esc(m.scientific_name)}${m.shared_action ? " · " + esc(m.shared_action) : ""}</div>
+        <div class="dots">${m.shared_action === "drop" ? "" : GATES.map(([g]) => `<i class="${m.gates[g]}" title="${g}: ${m.gates[g]}"></i>`).join("")}</div>
       </a>`).join("")}
   `).join("") || `<p class="hint">No batches yet. Create one with <code>fugart batch create</code>.</p>`;
 }
@@ -1015,11 +1016,19 @@ function gatePr(el, b) {
 // --- batch / PR -------------------------------------------------------------------------
 async function renderBatch(id) {
   const pr = await get(`/api/pr/${encodeURIComponent(id)}`);
-  const members = state.overview.batches.find((b) => b.id === id)?.members || [];
+  const batch = state.overview.batches.find((b) => b.id === id);
+  const members = (batch?.members || []).filter((m) => m.shared_action !== "drop");
+  const split = batch?.shared;
+  const actions = split?.plan.actions.map((a) => {
+    const name = batch.members.find((m) => m.key === a.key)?.common_name || a.key;
+    return `<li><span>${esc(name)} · ${esc(a.action)}</span><code>${esc(a.target || "")}</code></li>`;
+  }).join("");
   $("#main").innerHTML = `
     <div class="title"><h1>${esc(id)}</h1><div class="meta">${pr.ready ? `<span class="pill ok">every bird approved</span>` : `<span class="pill warn">waiting on approvals</span>`}</div></div>
     <div class="panel" style="margin-top:22px">
       <div>
+        ${split ? `<div class="card"><h3>Shared plate</h3><ul class="checks">${actions}</ul>
+          <p>${split.apply?.valid ? "Applied to the checkout" : split.apply?.state === "complete" ? "Checkout differs from the applied batch" : split.apply?.state === "started" ? "Application in progress" : split.prepared ? "Prepared for application" : "Preparing cuts"}</p></div>` : ""}
         <div class="card"><h3>PR description ${pr.body_path ? `<span class="hint">${esc(pr.body_path)}</span>` : ""}</h3>
           ${pr.body ? `<pre class="body">${esc(pr.body)}</pre><div class="row"><button class="btn" id="copy">Copy</button></div>` : `<p>No draft yet. The agent writes it to <code>work/research/${esc(id)}/pr-body.md</code>.</p>`}
         </div>

@@ -35,12 +35,13 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | 17. A wider outline brings back foxing | Old against new cut before showing; `qa.py` *lost* specks |
 | 18. Check at the size the maintainer sees | `outline.jpg`; `erased.jpg` shipped column; agent's close-ups; review page |
 | 19. Circles say where, not everything | Agent's whole-plate pass after each review |
-| 20. A stroke clipped by the page edge is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
+| 20. A clipped stroke is thinned, never pointed | `vignette.py` `tailoff`; `qa.py` declares it in `disclosure.md`; review page |
 | 21. Browning toward the gutter is page | `qa.py` page estimate follows a smooth gradient; *box*, *lost*, *erased* |
 | 22. Retoned sky is declared, and never over drawing | `qa.py` *sky*, `erased.jpg` and `disclosure.md`; operator's look at each outlined area |
 | 23. A pale bird is judged on the panel preview | Agent's look at `panel.png` before showing; review page |
 | 24. A wash with no edge is never outlined by hand | `qa.py` *protect*; the operator chooses before filing |
 | 25. A passing check is not a verdict | Agent's handover (`AGENTS.md`); review page |
+| 26. Separate species when the birds can be cut cleanly | Source and crop review, disclosed removals, final panel review |
 
 Also not optional:
 - Seeds are in **working-crop** px: `plate.py` shrinks a crop to 2400 px on its long side, so
@@ -73,6 +74,12 @@ merged plates pass *erased*.
 
 His summary on #261: recut all five, less aggressively. And: LLM cuts work best on birds drawn on
 white paper, where there is an outline to follow.
+
+On [#446](https://github.com/arnegiacomo/fugleramme/pull/446), Arnie removed the stems
+we had kept behind the Green Warbler’s back after his request for more stalk. He also
+removed the pale fringe on its left. On the Greenish Warbler, he extended the perch so
+its end ran out naturally. Where removing a bird leaves a wash with no edge of its own,
+follow rule 24. Check where each remaining perch ends on the original plate.
 
 ## Rules
 
@@ -186,8 +193,8 @@ white paper, where there is an outline to follow.
     cause, then look for that cause across the whole plate. Every circle on #348 had one
     cause, and looking for it found a fault nobody circled (rule 15).
 
-20. **A stroke clipped by the scan's page edge is thinned along its own texture, never
-    shaped into a point.** Where a scan's trimmed page edge cuts through a branch or stalk,
+20. **A clipped stroke is thinned along its own texture, never
+    shaped into a point.** Where the trimmed page or the area of a removed bird clips a branch or stalk,
     the cut must not end it with a straight front (rule 10), and a wedge-shaped `drop` with
     a `fade` reads as a sharpened pencil point. Fading it is no answer either: `fade`
     paints the drawing toward page tone, which the *erased* check rightly fails (rule 13).
@@ -269,6 +276,15 @@ white paper, where there is an outline to follow.
     with every check passing and even if it looks subdued on paper. The agent that made the
     Honeyeater cut saw the oval on blue and filed it. Hold it and show the person.
 
+26. **Separate species when they can be cut cleanly.** Several birds of the same species
+    can stay together. If separating the species would cut through a bird, keep the whole
+    plate under each name and box each copy around its own bird. When the birds interact
+    meaningfully, keep the scene under the species it depicts, as with a cuckoo being fed
+    by its host. Follow upstream’s [one species per image rule](https://github.com/arnegiacomo/fugleramme/blob/main/docs/adding-artwork.md#one-species-per-image).
+    On the Barbary Partridge, cutting the ground along the removed bird left a straight
+    edge. The fade used the plate’s own ragged ground edge as a mask. Only the existing
+    paint faded toward the page. Disclose the removed bird and the fade.
+
 ## How to recut with vignette.py
 
 `fugart crop start <species> <folder>` starts a candidate from the accepted crop: its
@@ -290,7 +306,7 @@ box changed, and the bird needs a fresh review and sign-off.
 While trying `tailoff` values, `tools/recut.sh <upstream> <folder> --fast` skips the slow
 part: `vignette.py --cache` keeps the background field in `.vignette-bg-cache.npz` and
 reuses it while the crop, the script and every parameter the field is made from (`zone`,
-`protect`, `round`, `drop`, `balance`, `sigma`, `tol`) are unchanged, so the cut is the
+`protect`, `round`, `drop`, `balance`, `sigma`, `tol`, `wash_fade`) are unchanged, so the cut is the
 same as a full run's. `cut-stats.json` then says `"cached_bg": true` and `fugart replace`
 refuses the candidate. Before filing, run `recut.sh` once more without `--fast`: that cuts
 in full and removes the cache file.
@@ -302,12 +318,30 @@ in full and removes the cache file.
 - `protect`: polygons over pale washes that are subject (a tree trunk, painted water, a white
   chin or breast, blossom, a dry twig end) and would otherwise be read as page. They are never sampled as background and never faded.
   Draw them just outside the paint, or a few px inside where the area meets open page (rule 16).
-- `drop`: polygons removed outright: caption, signatures, an ink speck.
+- `drop`: polygons removed outright: caption, signatures, an ink speck or a separated
+  species (rule 26).
 - `sky`: a list of polygons over painted sky that the cut retones to the page on purpose
   (rule 22), crop px. `vignette.py` ignores it and cuts the same; `qa.py` leaves those pixels
   out of *erased* only, and fails if a polygon covers drawing or `protect`.
 - `fade`: `[polygon, px]` as in `plate.py`, where a wash has no edge of its own.
-- `tailoff`: strokes clipped by the scan's trimmed page edge (rule 20), each
+- `wash_fade`: painted ground beside a removed bird (rule 26). Each entry gives a new
+  right-hand `contour` as `[x, y]` points in increasing row order, the unbroken left edge's
+  `source_rows` as `[first, end)`, and a `depth` in px inside the contour. All coordinates
+  are working-crop pixels. Use `source_limit` to stop the left-edge search before other
+  marks, and `phase` to set the row where the source texture starts repeating (default
+  the contour's first row). Optional `contour_smooth`, `source_smooth` and `outer_depth`
+  default to 14, 8 and 55 px. An optional `grass` object with `end` (a crop row) and
+  `depth` fades upright blades by their contrast before handing over to the horizontal
+  texture. An optional `feather` gives a wash excision's `polygon` and `depth`, with
+  `bounds` to limit where the feather applies and `keep_stroke` (`points`, `width`) to
+  retain a blade's ink near its edge.
+  Existing paint is reduced toward the local page colour. Source rows supply a mask only.
+  The native `crop.png` stays intact. *Erased* excuses the pixels the fade changes. *Lost*
+  excuses only what the fade clears to page tone entirely, beyond `outer_depth` outside the
+  contour, and `disclosure.md` names that area with its size. Any overlap with `protect`
+  fails the declaration. Use a separate `drop` for the
+  removed bird. Name the painted area in `what` for `disclosure.md`.
+- `tailoff`: clipped strokes (rule 20), each
   `{"what": "Branch end", "start": [x, y], "end": [x, y], "width": px}`. `start` is on the
   stroke's axis where thinning begins, `end` on the axis where the stroke meets the clip,
   and `width` the stroke's width across. Along the run a pixel stays only while its
@@ -318,7 +352,8 @@ in full and removes the cache file.
   outside it is removed. Removed pixels are treated as `drop`: `qa.py` excludes the
   corridor from *lost* and *erased*, lists it under `tailoff` in `qa.json`, and adds one
   line per entry to `disclosure.md`. `what` names the stroke in that line (default
-  "Stroke end"). 60 px was enough for a 45 to 55 px branch. `debug-mask.png` shows
+  "Stroke end"). Optional `reason` names what clipped it, for example
+  `"the removed bird"`. 60 px was enough for a 45 to 55 px branch. `debug-mask.png` shows
   removed ink in magenta.
 - `zone`: polygons to flatten in, when the page should not be estimated everywhere.
 - `reach`: px from ink within which faint tone joined to the drawing is kept (default 48).
@@ -326,7 +361,7 @@ in full and removes the cache file.
 Read `debug-mask.png` after every run: white is kept drawing, grey the margin, red is ink
 that was not connected to a seed and got dropped. `debug-spec.png` draws `params.json` on the
 crop: `drop` in red, `protect` (as rounded) in blue, each `tailoff` corridor and its axis in
-green. Look at it before trusting a polygon's coordinates.
+green, and the `wash_fade` in brown. Look at it before trusting a polygon's coordinates.
 
 `qa.py` writes `edge-crops.png`, the scan beside the cut at full size round every `tailoff`
 corridor and `drop` polygon, and a `spec` entry in `qa.json` for polygons that work against

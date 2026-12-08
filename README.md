@@ -22,6 +22,7 @@ finished plate, and every cut is kept. Upstream's own tools do the cutting and r
 | `checklist build` | Lists the birds regularly seen in a country or state that BirdNET can hear. Same query as the coverage page. |
 | `inventory` | Splits that list into birds with art and birds without. |
 | `batch create` | Picks one to five missing birds. |
+| `batch shared` | Selects explicit additions, replacements and variant removals together. `batch prepare` previews the exact changes and `batch apply` files an inspected operation. |
 | `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. After an import, `withdraw` first. |
 | `source approve` ✋ | A person checks the plate, species and licence. |
 | `fetch` | Downloads and verifies the scan. |
@@ -89,6 +90,9 @@ uv run fugart ui                                   # http://127.0.0.1:8090/
 Birds can be named by common name, scientific name or BirdNET label. From here,
 [docs/workflow.md](docs/workflow.md) walks through each command: the source record format,
 fetching, cutting, importing, boxing and final review.
+
+For a shared plate split, [create a shared batch](docs/workflow.md#split-shared-plates). It
+can include covered birds and BirdNET species outside the checklist.
 
 To narrow to a state or region, pass a GADM id: `--country AU --gadm AUS.11_1` is Western
 Australia. `--years 2017,2026` pins the ten-year window so a rebuild asks the same question.

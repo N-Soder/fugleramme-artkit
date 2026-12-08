@@ -419,6 +419,17 @@ def bird(workspace: Path, key: str) -> dict:
     }
 
 
+def batch_ready(batch: dict) -> bool:
+    shared = batch.get("shared")
+    if shared and not (shared.get("apply") or {}).get("valid"):
+        return False
+    return bool(batch["members"]) and all(
+        member.get("shared_action") == "drop"
+        or member["state"] in ("approved", "ready-pr", "submitted", "merged")
+        for member in batch["members"]
+    )
+
+
 def overview(workspace: Path) -> dict:
     with store.connect(workspace, readonly=True) as db:
         reading = review.Reading(db)
@@ -437,9 +448,7 @@ def overview(workspace: Path) -> dict:
         for member in batch["members"]:
             member["gates"] = gate_states(waiting[member["key"]])
             member["open_feedback"] = len(feedback(workspace, member["key"], open_only=True))
-        batch["ready"] = bool(batch["members"]) and all(
-            m["state"] in ("approved", "ready-pr", "submitted", "merged") for m in batch["members"]
-        )
+        batch["ready"] = batch_ready(batch)
     return {
         "status": {k: status[k] for k in ("total", "covered", "missing", "states")}
         | {"region": (status["inventory"] or {}).get("region")},
@@ -477,12 +486,13 @@ def after_approval(workspace: Path, identifier: str, gate: str = "final") -> dic
 def pull_request(workspace: Path, batch: str) -> dict:
     """What the PR would carry: the upstream diff and the drafted body. Nothing is posted."""
     with store.connect(workspace, readonly=True) as db:
-        members = store.show_batch(db, batch)["members"]
+        report = store.show_batch(db, batch)
+        members = report["members"]
         root = Path(store.config(db)["upstream_path"])
     body = workspace / f"work/research/{batch}/pr-body.md"
     return {
         "batch": batch,
-        "ready": all(m["state"] == "approved" for m in members),
+        "ready": batch_ready(report),
         "birds": [{"key": m["key"], "phase": m["state"]} for m in members],
         "diff": upstream.run(["git", "diff", "--stat"], root),
         "untracked": upstream.run(["git", "ls-files", "--others", "--exclude-standard"], root),

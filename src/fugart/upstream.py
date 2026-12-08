@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -58,23 +59,39 @@ import species
 rows = {normalize(row['name']): row for row in species.rows()
         if row.get('detectable') is not False}
 labels = {}
+identifiers = {}
+def index(name, key):
+    identifiers.setdefault(name.strip().casefold(), set()).add(key)
+for key, row in rows.items():
+    for name in (key, row['name'], row['common']):
+        index(name, key)
 for scientific, common in species._labels():
-    labels.setdefault(normalize(scientific), []).append(scientific)
+    key = normalize(scientific)
+    labels.setdefault(key, []).append(scientific)
+    if key in rows:
+        for name in (scientific, common, f'{scientific}_{common}'):
+            index(name, key)
 result = []
-for name in json.load(sys.stdin):
-    key = normalize(name)
+query = json.load(sys.stdin)
+for name in query['names']:
+    keys = sorted(identifiers.get(name.strip().casefold(), ())) if query['identifiers'] else []
+    key = keys[0] if len(keys) == 1 else normalize(name)
     result.append({'requested': name, 'key': key, 'row': rows.get(key),
-                   'label_names': labels.get(key, [])})
+                   'label_names': labels.get(key, []), 'ambiguous': keys if len(keys) > 1 else []})
 print(json.dumps(result))
 """
 
 
-def inventory(root: Path, names: list[str]) -> dict:
+def inventory(root: Path, names: list[str], *, identifiers: bool = False) -> dict:
     revision = run(["git", "rev-parse", "HEAD"], root)
     dirty = bool(run(["git", "status", "--porcelain"], root))
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(root / "src"), str(root / "hooks")])}
-    output = run([sys.executable, "-B", "-c", PROBE], root, env=env, input=json.dumps(names))
+    query = json.dumps({"names": names, "identifiers": identifiers})
+    output = run([sys.executable, "-B", "-c", PROBE], root, env=env, input=query)
     rows = json.loads(output)
+    for row in rows:
+        if matches := row.pop("ambiguous"):
+            raise ValueError(f"ambiguous species {row['requested']}: {', '.join(matches)}")
     unknown = [row["requested"] for row in rows if row["row"] is None]
     if unknown:
         raise ValueError(f"not a detectable BirdNET bird: {', '.join(unknown)}")
@@ -127,7 +144,7 @@ def status(root: Path) -> str:
 def changed_paths(root: Path) -> list[str]:
     """Every path that differs from HEAD, tracked or not; empty for a clean checkout."""
     result = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=all", "-z"],
+        ["git", "status", "--porcelain", "--untracked-files=all", "--no-renames", "-z"],
         cwd=root,
         capture_output=True,
         text=True,
@@ -135,6 +152,18 @@ def changed_paths(root: Path) -> list[str]:
         check=True,
     )
     return sorted(entry[3:] for entry in result.stdout.split("\0") if entry)
+
+
+def file_hash(path: Path) -> str | None:
+    """Fingerprint a regular file, distinguishing an absent path from a symlink."""
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"expected a regular file at {path}")
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def native(root: Path, workspace: Path, script: str, *args: str) -> dict:

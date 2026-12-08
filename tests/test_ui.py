@@ -411,3 +411,15 @@ def test_after_approval_tells_an_approval_that_stands_from_one_gone_stale(server
     assert json.loads(call(ask)[1])["approved"] is True
     (workspace / built["record"]["folder"] / "preview/web.png").write_bytes(b"edited")
     assert json.loads(call(ask)[1])["approved"] is False
+
+
+def test_shared_batch_readiness_includes_the_variant_removal():
+    members = [
+        {"state": "approved", "shared_action": "replace"},
+        {"state": None, "shared_action": "drop"},
+    ]
+    assert not ui.batch_ready({"members": members, "shared": {"apply": None}})
+    applied = {"members": members, "shared": {"apply": {"state": "complete", "valid": True}}}
+    assert ui.batch_ready(applied)
+    applied["shared"]["apply"]["valid"] = False
+    assert not ui.batch_ready(applied)

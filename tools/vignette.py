@@ -26,6 +26,7 @@ zone (polygons where the background is flattened; default everywhere), protect (
 never sampled as background and never matted: pale washes that are subject; their
 corners are rounded `round` times), drop
 (polygons removed outright: caption, signatures), fade ([polygon, px] as in plate.py),
+wash_fade (a painted ground edge faded using the scan's own edge texture),
 tailoff (a stroke clipped by the scan's trimmed page edge, thinned out along its own
 brush texture: see `tailoff` below),
 sky (painted sky retoned on purpose: ignored here, read by qa.py),
@@ -38,6 +39,7 @@ import hashlib
 import json
 import sys
 import zipfile
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -101,13 +103,13 @@ def reduce(a):
     return a.reshape(H, SCALE, W, SCALE, *a.shape[2:]).mean(axis=(1, 3))
 
 
-def gblur(a, sigma):
+def gblur(a, sigma, *, mode="reflect"):
     r = max(1, int(3 * sigma))
     k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
     k /= k.sum()
-    for axis in (0, 1):
+    for axis in range(min(2, a.ndim)):
         pad = [(r, r) if i == axis else (0, 0) for i in range(a.ndim)]
-        p = np.pad(a, pad, mode="reflect" if a.shape[axis] > r else "edge")
+        p = np.pad(a, pad, mode=mode if a.shape[axis] > r else "edge")
         out = np.zeros_like(a)
         for i, weight in enumerate(k):
             out += weight * np.take(p, range(i, i + a.shape[axis]), axis=axis)
@@ -201,9 +203,226 @@ def tailoff(entry, D, k=0):
     return removed
 
 
+def smoothstep(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def box_blur_axis(a, radius, axis):
+    pad = [(radius + 1, radius) if i == axis else (0, 0) for i in range(a.ndim)]
+    total = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+    lower = np.arange(a.shape[axis])
+    upper = lower + 2 * radius + 1
+    return (np.take(total, upper, axis) - np.take(total, lower, axis)) / (2 * radius + 1)
+
+
+def wash_page(px, balance):
+    """Estimate local page colour with a smooth handover from near to wider samples."""
+    h, w = px.shape[:2]
+    page_like = (np.abs(px - balance).max(axis=2) < 34).astype(np.float32)
+
+    def blur(a, radius):
+        small = reduce(a)
+        for _ in range(3):
+            small = box_blur_axis(box_blur_axis(small, radius, 0), radius, 1)
+        return np.asarray(
+            Image.fromarray(small.astype(np.float32)).resize((w, h), Image.Resampling.BILINEAR)
+        )
+
+    def estimate(radius):
+        weight = blur(page_like, radius)
+        values = np.stack([blur(px[..., i] * page_like, radius) for i in range(3)], -1)
+        return weight, values / np.maximum(weight, 1e-6)[..., None]
+
+    near_w, near = estimate(14)
+    wide_w, wide = estimate(60)
+    wide = np.where(wide_w[..., None] > 1e-4, wide, balance)
+    mix = np.clip(near_w / 0.25, 0, 1)[..., None]
+    return mix * near + (1 - mix) * wide
+
+
+def wash_fade_entries(value, size):
+    """Validate the work-crop geometry and tuning of each declared wash fade."""
+    w, h = size
+
+    def integer(n, lower, upper):
+        return type(n) is int and lower <= n <= upper
+
+    def points(value, count):
+        return (
+            isinstance(value, list)
+            and len(value) >= count
+            and all(
+                isinstance(p, list)
+                and len(p) == 2
+                and integer(p[0], 0, w - 1)
+                and integer(p[1], 0, h - 1)
+                for p in value
+            )
+        )
+
+    if not isinstance(value, list):
+        raise TypeError("wash_fade must be a list of fades")
+    for n, entry in enumerate(value, 1):
+
+        def invalid(reason, number=n):
+            raise ValueError(f"wash_fade #{number} {reason}")
+
+        if not isinstance(entry, dict):
+            invalid("must be an object")
+        contour = entry.get("contour")
+        if not points(contour, 2) or any(a[1] >= b[1] for a, b in pairwise(contour)):
+            invalid("needs contour points in the crop in ascending row order")
+        rows = entry.get("source_rows")
+        if (
+            not isinstance(rows, list)
+            or len(rows) != 2
+            or not integer(rows[0], 0, h - 1)
+            or not integer(rows[1], rows[0] + 1, h)
+        ):
+            invalid("needs an in-crop source_rows interval [first, end)")
+        for key, default, lower, upper in (
+            ("depth", None, 1, w),
+            ("source_limit", w, 1, w),
+            ("phase", contour[0][1], 0, h - 1),
+            ("contour_smooth", 14, 1, h),
+            ("source_smooth", 8, 1, h),
+            ("outer_depth", min(55, w), 1, w),
+        ):
+            if not integer(entry.get(key, default), lower, upper):
+                invalid(f"needs {key} in the range {lower} to {upper} px")
+        if "what" in entry and not (isinstance(entry["what"], str) and entry["what"].strip()):
+            invalid("needs a name for the wash in what")
+        if "grass" in entry:
+            grass = entry["grass"]
+            if (
+                not isinstance(grass, dict)
+                or not integer(grass.get("end"), contour[0][1], h)
+                or not integer(grass.get("depth"), 1, w)
+            ):
+                invalid("needs in-crop grass end and depth")
+        if "feather" in entry:
+            feather = entry["feather"]
+            if (
+                not isinstance(feather, dict)
+                or not points(feather.get("polygon"), 3)
+                or not integer(feather.get("depth"), 1, max(w, h))
+            ):
+                invalid("needs an in-crop feather polygon and depth")
+            bounds = feather.get("bounds", [0, 0, w, h])
+            if (
+                not isinstance(bounds, list)
+                or len(bounds) != 4
+                or not integer(bounds[0], 0, w - 1)
+                or not integer(bounds[1], 0, h - 1)
+                or not integer(bounds[2], bounds[0] + 1, w)
+                or not integer(bounds[3], bounds[1] + 1, h)
+            ):
+                invalid("needs in-crop feather bounds [left, top, right, bottom]")
+            if "keep_stroke" in feather:
+                stroke = feather["keep_stroke"]
+                if (
+                    not isinstance(stroke, dict)
+                    or not points(stroke.get("points"), 2)
+                    or not integer(stroke.get("width"), 1, w)
+                ):
+                    invalid("needs in-crop keep_stroke points and width")
+    return value
+
+
+def feather_wash(spec, contrast, size):
+    """Let the pale wash go first and leave the dark grain of the blade at its edge."""
+    w, h = size
+    depth = spec["depth"]
+    x0, y0, x1, y1 = spec.get("bounds", [0, 0, w, h])
+    # Pixels farther outside the bounds cannot reach them during the dilation below.
+    pad = 3 * ((depth + 2) // 3)
+    left, top = max(0, x0 - pad), max(0, y0 - pad)
+    right, bottom = min(w, x1 + pad), min(h, y1 + pad)
+    patch = (right - left, bottom - top)
+    polygon = [[x - left, y - top] for x, y in spec["polygon"]]
+    gone = as_mask(region([polygon], patch))
+    contrast = contrast[top:bottom, left:right]
+    distance = np.zeros_like(contrast)
+    grown = gone
+    for _ in range(0, depth, 3):
+        grown = grown.filter(ImageFilter.MaxFilter(7))
+        distance += 3 * (np.asarray(grown) == 0)
+    amount = smoothstep(distance / depth + np.clip((contrast - 55) / 55, 0, 1) * (distance > 0))
+    if stroke := spec.get("keep_stroke"):
+        tip = Image.new("L", patch)
+        ImageDraw.Draw(tip).line(
+            [(x - left, y - top) for x, y in stroke["points"]],
+            fill=255,
+            width=stroke["width"],
+            joint="curve",
+        )
+        amount = np.maximum(amount, (np.asarray(tip) > 0) * np.clip((contrast - 34) / 22, 0, 1))
+    return amount[y0 - top : y1 - top, x0 - left : x1 - left]
+
+
+def wash_fade_weight(entry, contrast):
+    """How much original pigment stays at each pixel, from the scan's own edge texture."""
+    h, w = contrast.shape
+    rows, columns = np.arange(h), np.arange(w)
+    xs, ys = zip(*entry["contour"], strict=True)
+    contour = gblur(np.interp(rows, ys, xs), entry.get("contour_smooth", 14), mode="edge")
+    first, end = entry["source_rows"]
+    band = end - first
+    limit = entry.get("source_limit", w)
+    dark = as_mask(contrast > 26).filter(ImageFilter.BoxBlur(5))
+    source = np.asarray(dark)[first:end, :limit] > 140
+    if not source.any():
+        raise ValueError("wash_fade source_rows contain no textured edge")
+    left_edge = gblur(
+        np.where(source.any(1), source.argmax(1), limit).astype(float),
+        entry.get("source_smooth", 8),
+        mode="edge",
+    )
+    cover = np.clip((contrast - 9) / 26, 0, 1)
+    depth = entry["depth"]
+    phase = entry.get("phase", ys[0])
+    weight = np.ones((h, w), np.float32)
+    grass = entry.get("grass")
+    for y in range(ys[0], h):
+        j = abs(y - phase) % (2 * band)
+        j = min(j, 2 * band - 1 - j)
+        inward = contour[y] - columns
+        src = np.clip(np.round(left_edge[j] + inward).astype(int), 0, w - 1)
+        a = np.maximum(cover[first + j, src], smoothstep((inward / depth - 0.55) / 0.45))
+        a[inward < -entry.get("outer_depth", min(55, w))] = 0
+        a[inward >= depth] = 1
+        if grass and y < grass["end"]:
+            strength = np.clip((contrast[y] - 40) / 50, 0, 1)
+            blades = smoothstep(inward / grass["depth"] + strength * (inward > -20))
+            mix = np.clip((y - (grass["end"] - 120)) / 120, 0, 1)
+            a = (1 - mix) * blades + mix * a
+        weight[y] = a
+    if feather := entry.get("feather"):
+        x0, y0, x1, y1 = feather.get("bounds", [0, 0, w, h])
+        area = np.s_[y0:y1, x0:x1]
+        weight[area] = np.minimum(weight[area], feather_wash(feather, contrast, (w, h)))
+    return box_blur_axis(box_blur_axis(weight, 1, 0), 1, 1).astype(np.float32)
+
+
+def wash_fades(px, params):
+    """Apply each fade to a working image, using the native crop for the page and texture."""
+    h, w = px.shape[:2]
+    entries = wash_fade_entries(params.get("wash_fade", []), (w, h))
+    if entries:
+        page = wash_page(px, np.array(params["balance"], np.float32))
+        contrast = np.abs(px - page).max(axis=2)
+        for entry in entries:
+            weight = wash_fade_weight(entry, contrast)
+            faded = np.clip(page + weight[..., None] * (px - page), 0, 255).round()
+            changed = np.any(faded != px, axis=2)
+            yield entry, faded, changed, weight
+            px = faded
+
+
 # Everything the background field is made from besides the crop and this script. `drop`
 # belongs here: dropped pixels are not sampled, so the field beside them changes with it.
-FIELD_PARAMS = ("zone", "protect", "round", "drop", "balance", "sigma", "tol")
+FIELD_PARAMS = ("zone", "protect", "round", "drop", "balance", "sigma", "tol", "wash_fade")
 CACHE = ".vignette-bg-cache.npz"
 
 
@@ -218,9 +437,14 @@ def field_key(crop_path, p):
 def main(folder, *, use_cache=False):
     p = json.loads((folder / "params.json").read_text())
     crop_path = folder / "crop.png"
-    px = np.asarray(Image.open(crop_path).convert("RGB"), np.float32)
+    native = np.asarray(Image.open(crop_path).convert("RGB"), np.float32)
+    px = native
     h, w = px.shape[:2]
     size = (w, h)
+    fade_area = np.zeros((h, w), bool)
+    for _, faded, changed, _ in wash_fades(native, p):
+        px = faded
+        fade_area |= changed
     zone = region(p["zone"], size) if "zone" in p else np.ones((h, w), bool)
     protect = region([rounded(poly, p.get("round", 3)) for poly in p.get("protect", [])], size)
     dropped = region(p.get("drop", []), size)
@@ -363,9 +587,12 @@ def main(folder, *, use_cache=False):
     debug[background & ~envelope] = (0, 60, 0)
     debug[tail & (D > t1)] = (255, 0, 255)
     Image.fromarray(debug).save(folder / "debug-mask.png")
-    spec_base = Image.fromarray(px.round().astype(np.uint8), "RGB").convert("RGBA")
+    spec_base = Image.fromarray(native.astype(np.uint8), "RGB").convert("RGBA")
     spec_overlay = Image.new("RGBA", size, (0, 0, 0, 0))
     spec_draw = ImageDraw.Draw(spec_overlay)
+    if fade_area.any():
+        fade = Image.new("RGBA", size, (180, 80, 0, 80))
+        spec_overlay.paste(fade, mask=as_mask(fade_area))
     for poly in p.get("drop", []):
         pts = [tuple(pt) for pt in poly]
         if len(pts) >= 3:
@@ -396,6 +623,8 @@ def main(folder, *, use_cache=False):
         "trim_bbox": trim_bbox,
         "cached_bg": cached_bg,
     }
+    if p.get("wash_fade"):
+        stats["wash_fade_px"] = int(fade_area.sum())
     (folder / "cut-stats.json").write_text(json.dumps(stats, indent=2))
 
 

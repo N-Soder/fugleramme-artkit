@@ -222,7 +222,7 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
     if set(upstream.changed_paths(root)) - set(record["changed_before"]) - allowed:
         raise ValueError("unrelated changes during replacement")
     for path, digest in record["changed_before"].items():
-        if path not in allowed and sources.sha256(root / path) != digest:
+        if path not in allowed and upstream.file_hash(root / path) != digest:
             raise ValueError(f"previously journaled file changed: {path}")
     if sources.sha256(root / record["plate"]) not in (
         record["previous_plate_sha256"],
@@ -272,6 +272,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         raise ValueError("replacement needs edit notes")
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
+        store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)

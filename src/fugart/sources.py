@@ -220,11 +220,16 @@ def record(workspace: Path, identifier: str, path: Path) -> dict:
         store.require_sources(db)
         db.execute("BEGIN IMMEDIATE")
         bird = store.find_species(db, identifier)
+        store.require_shared_reconciled(db, bird["key"])
         if data["scientific_name"] != bird["scientific_name"]:
             raise ValueError("source scientific_name must match the selected canonical species")
-        if not bird["active"] or bird["artwork"]:
-            raise ValueError("source editing is limited to active birds missing artwork")
+        if not bird["active"] or not store.artwork_editable(db, bird):
+            raise ValueError(
+                "source editing needs an active bird missing artwork or selected for replacement"
+            )
         if bird["state"] not in BEFORE_CUT + AFTER_CUT:
+            if store.shared_action(db, bird["key"]):
+                raise ValueError("this shared batch already filed artwork with the current source")
             raise ValueError(
                 f"{bird['key']} is at {bird['state']} and its plate is already in the checkout; "
                 "a new source would leave that plate stale. A new source can be recorded only "
@@ -274,9 +279,10 @@ def approve(workspace: Path, identifier: str, revision: int, reviewer: str, note
         store.require_sources(db)
         db.execute("BEGIN IMMEDIATE")
         bird = store.find_species(db, identifier)
+        store.require_shared_reconciled(db, bird["key"])
         if bird["blocked_reason"] or not bird["active"]:
             raise ValueError("source approval requires an active, unblocked bird")
-        if bird["artwork"]:
+        if not store.artwork_editable(db, bird):
             raise ValueError("bird is now covered; refresh and inspect the existing artwork")
         source = current(db, bird["key"])
         if not source or revision != source["revision"]:
@@ -332,6 +338,7 @@ def block(workspace: Path, identifier: str, reason: str | None, notes: str) -> d
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         db.execute("BEGIN IMMEDIATE")
         bird = store.find_species(db, identifier)
+        store.require_shared_reconciled(db, bird["key"])
         if bird["state"] is None or bird["state"] == "merged":
             raise ValueError("only birds in the artwork workflow can be blocked")
         db.execute(

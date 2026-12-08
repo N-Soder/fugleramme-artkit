@@ -149,9 +149,46 @@ def fail(db, job: dict, action: str, error: Exception) -> ValueError:
     return ValueError(f"{error}; see {place}/log.json")
 
 
+def file_candidate(candidate: Path, job: dict) -> None:
+    """File the recipe and its output against the crop plate.py just produced."""
+    from . import revisions
+
+    folder = job["folder"]
+    if not revisions.same_pixels(candidate / "crop.png", folder / "crop.png"):
+        raise ValueError("candidate crop differs from the native crop of the approved scan")
+    files = revisions.recipe(candidate)
+    for name in ("cut.png", "final.png"):
+        files[name] = sources.sha256(candidate / name)
+    for name in ("check.jpg", "debug-mask.png"):
+        if (candidate / name).is_file():
+            files[name] = sources.sha256(candidate / name)
+    for name, digest in files.items():
+        shutil.copyfile(candidate / name, folder / name)
+        if sources.sha256(folder / name) != digest:
+            raise ValueError("candidate changed while copying its recipe")
+        job["made"][name] = None
+    stats = json.loads((folder / "cut-stats.json").read_text())
+    if not isinstance(stats, dict) or stats.get("cached_bg") is not False:
+        raise ValueError("run recut.sh without --fast before filing the candidate")
+    with Image.open(folder / "crop.png") as crop, Image.open(folder / "cut.png") as cut:
+        if crop.size != cut.size or cut.mode != "RGBA" or not cut.getchannel("A").getbbox():
+            raise ValueError("candidate cut must be RGBA in original crop coordinates")
+    qa = json.loads((folder / "qa.json").read_text())
+    if not isinstance(qa, dict) or qa.get("ok") is not True:
+        raise ValueError("candidate has failing QA checks")
+    job["log"]["disclosures"].extend((folder / "disclosure.md").read_text().splitlines())
+
+
 def run(
-    workspace: Path, identifier: str, spec_path: Path | None, manual: Path | None, notes: str
+    workspace: Path,
+    identifier: str,
+    spec_path: Path | None,
+    manual: Path | None,
+    notes: str,
+    candidate: Path | None = None,
 ) -> dict:
+    if candidate:
+        spec_path = candidate / "spec.json"
     if manual and not notes.strip():
         raise ValueError("a manual export needs --notes describing the edit")
     from . import crops
@@ -159,8 +196,13 @@ def run(
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_artifacts(db)
         bird = store.find_species(db, identifier)
-        if not bird["active"] or bird["blocked_reason"] or bird["artwork"]:
-            raise ValueError("cutout requires an active, unblocked bird missing artwork")
+        store.require_shared_reconciled(db, bird["key"])
+        if not bird["active"] or bird["blocked_reason"] or not store.artwork_editable(db, bird):
+            raise ValueError("cutout requires an active, unblocked bird eligible for a cut")
+        if manual and store.shared_action(db, bird["key"]):
+            raise ValueError(
+                "shared plate cuts require native comparison files from an accepted crop"
+            )
         source, scan = approved_scan(db, workspace, bird)
         scan_file = fetch.scan_path(workspace, scan["path"])
         if manual:
@@ -223,9 +265,14 @@ def run(
                 job["made"]["spec.json"] = None
                 image = folder / "final.png"
                 tool(job, PLATE, "crop", str(folder / "spec.json"), expect="crop.png")
-                tool(job, PLATE, "cut", str(folder / "spec.json"), expect="cut.png")
-                finish = tool(job, FINISH, str(folder / "cut.png"), str(image), expect=image.name)
-                log["disclosures"] += [f"finish.py: {finish['stdout'].strip()}"]
+                if candidate:
+                    file_candidate(candidate, job)
+                else:
+                    tool(job, PLATE, "cut", str(folder / "spec.json"), expect="cut.png")
+                    finish = tool(
+                        job, FINISH, str(folder / "cut.png"), str(image), expect=image.name
+                    )
+                    log["disclosures"] += [f"finish.py: {finish['stdout'].strip()}"]
                 if hints := sorted(set(spec) - {"scan", "box", "paper_min", "seed", "rotate"}):
                     log["disclosures"].append(f"spec hints used: {', '.join(hints)}")
             if sources.sha256(scan_file) != scan["sha256"]:
@@ -325,6 +372,9 @@ def revalidate(workspace: Path, identifier: str) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         bird = store.find_species(db, identifier)
+        store.require_shared_reconciled(db, bird["key"])
+        if store.shared_action(db, bird["key"]):
+            raise ValueError("use fugart batch prepare to validate shared plate cuts")
         if not bird["active"] or bird["blocked_reason"] or bird["state"] != "needs-review":
             raise ValueError("revalidation requires an active unblocked cut at needs-review")
         source, _ = approved_scan(db, workspace, bird)
