@@ -303,6 +303,10 @@ That runs `vignette.py` (writes `cut.png`, `check.jpg`, `debug-mask.png`, `debug
 --notes "..."` files it as a new immutable revision, re-running the crop natively when the
 box changed, and the bird needs a fresh review and sign-off.
 
+A stray smudge left with no seed, or show-through text the matte fades to page, fails *lost*
+or *erased*, and should: nothing is removed without a declaration. Put a small `drop` over
+each one. The check then passes and `disclosure.md` counts the removal.
+
 While trying `tailoff` values, `tools/recut.sh <upstream> <folder> --fast` skips the slow
 part: `vignette.py --cache` keeps the background field in `.vignette-bg-cache.npz` and
 reuses it while the crop, the script and every parameter the field is made from (`zone`,
@@ -356,6 +360,11 @@ in full and removes the cache file.
   `"the removed bird"`. 60 px was enough for a 45 to 55 px branch. `debug-mask.png` shows
   removed ink in magenta.
 - `zone`: polygons to flatten in, when the page should not be estimated everywhere.
+- `t0`, `t1`: the matte thresholds, as a difference from the page. Below `t0` is page, above
+  `t1` is drawing, and the soft edge runs between them. The default `t0` is the scan's
+  noise plus 1 and `t1` is `t0` plus 10. `vignette.py` prints the values it used. Raise
+  both when text printed on the back shows through and the default keeps it: `20` and
+  `32` cleared it on a Curtis botanical plate (#22).
 - `reach`: px from ink within which faint tone joined to the drawing is kept (default 48).
 
 Read `debug-mask.png` after every run: white is kept drawing, grey the margin, red is ink
@@ -375,3 +384,24 @@ Keep each candidate's `params.json` with its cut: `fugart replace` files the rec
 revision, so the next plate can start from one that worked. That includes every `.py` and
 `.md` file at the top of the candidate folder, so a step done outside `recut.sh` belongs
 there as a script, and what you tried in `NOTES.md`.
+
+### Cutting outside fugart
+
+`tools/recut.sh` also works on a candidate made by hand, such as a perch, which `fugart`
+does not track (#22). Make the folder yourself:
+
+- `crop.png`, at most 2400 px on its long side. `vignette.py` refuses anything bigger: a
+  48 MP scan runs for minutes at several GB of memory. Shrink it before drawing anything,
+  since seeds and polygons are in the shrunk crop's px:
+  `python -c "from PIL import Image; i = Image.open('big.png'); i.thumbnail((2400, 2400), Image.Resampling.LANCZOS); i.save('crop.png')"`.
+- `params.json`, with at least `seeds` and `balance`.
+
+Without a fugart workspace there is no `.fugart/upstream-env`. Point `RECUT_PYTHON` at a
+Python with numpy and Pillow, such as upstream's own environment after `uv sync` there:
+
+```bash
+RECUT_PYTHON=/path/to/fugleramme/.venv/bin/python tools/recut.sh /path/to/fugleramme FOLDER
+```
+
+The same rules and checks apply. Only the record is missing: no source approval, accepted
+crop or review in `fugart`, so write down the source and licence yourself.

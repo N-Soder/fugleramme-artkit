@@ -4,11 +4,12 @@
 # run qa.py's pre-flight checks (exit 1 on a fault; see lost.jpg and qa.json).
 # --fast reuses vignette.py's cached background field while trying tailoff values. Such a
 # candidate cannot be filed: run once more without --fast before `fugart replace`.
-# Runs in upstream's locked environment (.fugart/upstream-env), which has numpy.
+# Runs in upstream's locked environment (.fugart/upstream-env), which has numpy. Outside a
+# fugart workspace, RECUT_PYTHON names another Python with numpy and Pillow.
 # Leaves the scripts in the candidate so `fugart replace` files the recipe with the cut.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-py="$here/../.fugart/upstream-env/bin/python"
+py="${RECUT_PYTHON:-$here/../.fugart/upstream-env/bin/python}"
 upstream=$(cd "$1" && pwd)
 d=$(cd "$2" && pwd)
 case "${3:-}" in
