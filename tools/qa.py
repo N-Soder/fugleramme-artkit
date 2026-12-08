@@ -22,6 +22,11 @@ browning toward a gutter (page_estimate):
   nothing, if a polygon is malformed, covers drawing (`sky_drawing`), overlaps `protect`, or
   lies wholly inside the kept outline. What erased skipped is counted here and drawn in
   erased.jpg.
+- wash_fade: a painted ground edge faded using the scan's own texture. Erased skips pixels
+  that the declaration changes, after checking that it leaves protected paint alone. Lost
+  skips only what it cleared to page tone entirely (beyond `outer_depth` outside the
+  contour); a cut left transparent inside the fading band is still a loss. Both are
+  disclosed.
 - protect: only when params.json has `protect`. vignette.py keeps those pixels raw, so no
   other check sees a polygon that itself made the outline. It fails where a polygon's edge
   sets the silhouette with no drawn edge near it: a shape cut out of open page or through a
@@ -337,7 +342,7 @@ def longest_run(values):
 SHIPPED_PX = 1200  # the long side of the image the app shows, and the maintainer reviews
 
 
-def erased_sheet(folder, crop, cut, boxes, sky=(), excused=(), pad=60, tile=360):
+def erased_sheet(folder, crop, cut, boxes, sky=(), excused=(), fades=(), pad=60, tile=360):
     """Each erased spot: the scan and the cut on blue at full size, then the final as shipped.
 
     The third column is final.png shrunk to SHIPPED_PX on the page tone and blown back up, so
@@ -366,6 +371,7 @@ def erased_sheet(folder, crop, cut, boxes, sky=(), excused=(), pad=60, tile=360)
         ImageDraw.Draw(cut_image).line(loop, fill=(0, 150, 60, 255), width=1)
     listed = [(str(n), box) for n, box in enumerate(boxes, 1)]
     listed += [(f"in declared sky {n}", box) for n, box in enumerate(excused, 1)]
+    listed += [(f"in declared wash fade {n}", box) for n, box in enumerate(fades, 1)]
     for n, polygon in enumerate(sky, 1):
         xs, ys = zip(*polygon, strict=True)
         area = [int(min(xs)), int(min(ys)), int(max(xs)) + 1, int(max(ys)) + 1]
@@ -491,6 +497,49 @@ def saturation(rgb):
     return (rgb.max(axis=1) - rgb.min(axis=1)) / np.maximum(rgb.max(axis=1), 1)
 
 
+def declared_wash_fades(crop, params, dropped):
+    """What each fade changes, and what it clears to page tone entirely (weight 0).
+
+    Returns the changed and cleared masks, the report, and each area's changed mask so
+    *erased* can count its own pixels later. A failed declaration clears nothing.
+    """
+    # Import only for this feature, so a standalone qa.py can still check an older cut.
+    from vignette import wash_fades
+
+    h, w = crop.shape[:2]
+    fade = np.zeros((h, w), bool)
+    cleared = np.zeros((h, w), bool)
+    protect = region(params.get("protect", []), (w, h))
+    report = {"ok": True, "problems": [], "areas": []}
+    masks = []
+    try:
+        for entry, _, changed, weight in wash_fades(crop, params):
+            changed = changed & ~dropped
+            gone = changed & (weight <= 0.01)
+            protect_px = int((changed & protect).sum())
+            n = len(report["areas"]) + 1
+            if protect_px:
+                report["problems"].append(f"fade #{n} overlaps protect by {protect_px} px")
+            if not changed.any():
+                report["problems"].append(f"fade #{n} does not change the crop")
+            fade |= changed
+            cleared |= gone
+            masks.append((changed, gone))
+            report["areas"].append(
+                {
+                    "what": entry.get("what", "Painted wash"),
+                    "depth_px": entry["depth"],
+                    "changed_px": int(changed.sum()),
+                }
+            )
+    except (KeyError, TypeError, ValueError) as exc:
+        report["problems"].append(str(exc))
+    report["ok"] = not report["problems"]
+    if not report["ok"]:
+        cleared[:] = False
+    return fade, cleared, report, masks
+
+
 def main(folder):
     spec = folder / "params.json"
     params = json.loads(spec.read_text()) if spec.exists() else {}
@@ -509,6 +558,19 @@ def main(folder):
     ink_raw = dense(D > noise + 30)
     strong = ink_raw & ~dropped
     pale = dense(D > noise + 10, sigma=3, share=0.6) & ~strong & ~dropped
+
+    # A declared fade is judged once, before *lost*: what it cleared to page tone entirely is
+    # a declared removal there, the way a `drop` is. Its partial band is not.
+    fade = cleared = None
+    if params.get("wash_fade", []) != []:
+        fade, cleared, fade_report, fade_masks = declared_wash_fades(crop, params, dropped)
+        for area, (_, gone) in zip(fade_report["areas"], fade_masks, strict=True):
+            # Paint the fade cleared, not the paper beside it that it barely touched.
+            area["cleared_paint_px"] = (
+                int((gone & (strong | pale)).sum()) if fade_report["ok"] else 0
+            )
+        strong = strong & ~cleared
+        pale = pale & ~cleared
 
     results = {}
     edge = 3
@@ -595,6 +657,18 @@ def main(folder):
         return found, foxing
 
     found, foxing = judge(erased)
+    remaining_erased = erased
+
+    def preserve_losses(original, rest):
+        remaining, foxing = judge(rest)
+        # A faded part crossing a declaration's edge still counts once, even when its
+        # remaining pixels now look detached from the ink.
+        for _, (x0, y0, x1, y1) in original:
+            left = int(rest[y0:y1, x0:x1].sum())
+            met = any(a < x1 and b < y1 and c > x0 and d > y0 for _, (a, b, c, d) in remaining)
+            if left >= LIMITS["erased_px"] and not met:
+                remaining.append((left, [x0, y0, x1, y1]))
+        return sorted(remaining, reverse=True), foxing
 
     # Declared sky: what the polygons must not cover is judged first, and only a declaration
     # with nothing wrong takes any pixel out of the erased check.
@@ -619,15 +693,8 @@ def main(folder):
         # sliver between a polygon and a drawn edge is judged as it would be beside clean page.
         whole, rest = found, dense(weak & ~sky, sigma=2, share=0.5) & ~sky
         if not problems:
-            found, foxing = judge(rest)
-            # A faded part crossing the sky's edge must not slip through in pieces each too
-            # small, or cut off from the ink it was joined to: what is left is judged whole.
-            for _, (x0, y0, x1, y1) in whole:
-                left = int(rest[y0:y1, x0:x1].sum())
-                met = any(a < x1 and b < y1 and c > x0 and d > y0 for _, (a, b, c, d) in found)
-                if left >= LIMITS["erased_px"] and not met:
-                    found.append((left, [x0, y0, x1, y1]))
-            found.sort(reverse=True)
+            found, foxing = preserve_losses(whole, rest)
+            remaining_erased = rest
         failing = np.zeros((h, w), bool)
         for _, (x0, y0, x1, y1) in whole:
             failing[y0:y1, x0:x1] |= (erased & sky)[y0:y1, x0:x1]
@@ -644,6 +711,19 @@ def main(folder):
             "would_fail_px": int(failing.sum()),
             "would_fail": [{"px": s, "bbox": b} for s, b in excused[:12]],
         }
+    faded = []
+    if fade is not None:
+        report = fade_report
+        for area, (changed, _) in zip(report["areas"], fade_masks, strict=True):
+            area["erased_px"] = int((changed & remaining_erased).sum())
+        if report["ok"]:
+            for _, (x0, y0, x1, y1) in found:
+                size = int((remaining_erased & fade)[y0:y1, x0:x1].sum())
+                if size:
+                    faded.append((size, [x0, y0, x1, y1]))
+            found, foxing = preserve_losses(found, remaining_erased & ~fade)
+        report["would_fail"] = [{"px": s, "bbox": b} for s, b in faded[:12]]
+        results["wash_fade"] = report
     results["erased"] = {
         "ok": not found,
         "blobs": [{"px": s, "bbox": b} for s, b in found[:12]],
@@ -656,6 +736,7 @@ def main(folder):
         [b for _, b in (found + foxing)[:12]],
         sky=list(skies.values()),
         excused=[b for _, b in excused[:12]],
+        fades=[b for _, b in faded[:12]],
     )
     edge_crops_sheet(folder, crop, cut, params, tails)
     results["spec"] = spec_conflicts(params, tails, ink_raw, (w, h))
@@ -735,18 +816,16 @@ def main(folder):
             " nothing thresholded away."
         )
     if params.get("drop"):
-        notes.append(
-            f"Removed {len(params['drop'])} non-drawing region(s): caption, signatures,"
-            " plate marks or specks."
-        )
+        notes.append(f"Removed {len(params['drop'])} region(s) marked in the cut specification.")
     if skies:
         notes.append(
             f"Painted sky retoned to the page tone in {len(skies)} declared"
             f" area{'s' if len(skies) > 1 else ''}."
         )
     for entry, (_, length) in zip(params.get("tailoff", []), tails, strict=True):
+        reason = f" clipped by {entry['reason']}" if entry.get("reason") else ""
         notes.append(
-            f"{entry.get('what', 'Stroke end')} clipped by the scan's trimmed page edge thinned"
+            f"{entry.get('what', 'Stroke end')}{reason} thinned"
             f" out along its brush strokes over {round(length)} px."
         )
     if tone.get("factor", 1) < 1:
@@ -755,6 +834,18 @@ def main(folder):
         )
     if params.get("fade"):
         notes.append("Edge faded where a painted wash has no drawn outline.")
+    if "wash_fade" in results and results["wash_fade"]["ok"]:
+        for area in results["wash_fade"]["areas"]:
+            cleared_note = (
+                f", and removed entirely beyond its outer edge ({area['cleared_paint_px']} px "
+                "of paint)"
+                if area["cleared_paint_px"]
+                else ""
+            )
+            notes.append(
+                f"{area['what']} faded toward the page tone using a mask from the scan's own "
+                f"painted edge ({area['depth_px']} px inward){cleared_note}."
+            )
     (folder / "disclosure.md").write_text("".join(f"- {n}\n" for n in notes))
 
     ok = all(r["ok"] for r in results.values())

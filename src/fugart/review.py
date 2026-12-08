@@ -57,8 +57,9 @@ class Reading:
 
 
 def accounted_revision(db: sqlite3.Connection, root: Path) -> str:
-    imports.accounted_changes(db, root)
-    return upstream.run(["git", "rev-parse", "HEAD"], root)
+    head = upstream.run(["git", "rev-parse", "HEAD"], root)
+    imports.accounted_changes(db, root, head)
+    return head
 
 
 def snapshot(

@@ -137,9 +137,13 @@ def test_qa_declares_the_tailoff(art_python, tmp_path):
         {"what": "Branch end", "length_px": 80, "corridor": qa["tailoff"][0]["corridor"]}
     ]
     lines = (folder / "disclosure.md").read_text().splitlines()
+    assert "- Branch end thinned out along its brush strokes over 80 px." in lines
+    (folder / "params.json").write_text(
+        json.dumps({**PARAMS, "tailoff": [TAIL | {"reason": "the removed bird"}]})
+    )
+    assert art_python("qa.py", folder).returncode == 0
     assert (
-        "- Branch end clipped by the scan's trimmed page edge thinned out along its brush"
-        " strokes over 80 px." in lines
+        "Branch end clipped by the removed bird thinned" in (folder / "disclosure.md").read_text()
     )
 
     # The same cut without the declaration is a loss: qa does not guess at intent.

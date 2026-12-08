@@ -138,11 +138,16 @@ def observe(root: Path, record: dict) -> str:
     if upstream.run(["git", "rev-parse", "HEAD"], root) != record["upstream_revision"]:
         return "upstream HEAD moved during the withdrawal"
     ours = {record["plate"], *(item["path"] for item in record["restores"])}
-    for path in set(upstream.changed_paths(root)) - ours:
-        digest = record["changed_before"].get(path)
-        if digest is None:
-            return f"unrelated checkout change during the withdrawal: {path}"
-        if sources.sha256(root / path) != digest:
+    baseline = {
+        path: digest for path, digest in record["changed_before"].items() if path not in ours
+    }
+    changed = set(upstream.changed_paths(root)) - ours
+    if changed != baseline.keys():
+        return (
+            f"unrelated checkout change during the withdrawal: {sorted(changed ^ baseline.keys())}"
+        )
+    for path, digest in baseline.items():
+        if upstream.file_hash(root / path) != digest:
             return f"previously journaled file changed during the withdrawal: {path}"
     done = []
     plate = root / record["plate"]
@@ -237,7 +242,10 @@ def run(workspace: Path, identifier: str, notes: str) -> dict:
         raise ValueError("withdraw needs notes saying why")
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
+        store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
+        if store.shared_action(db, bird["key"]):
+            raise ValueError("withdraw applies to standalone provisional imports")
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
         if pending := db.execute(PENDING, (bird["key"],)).fetchone():

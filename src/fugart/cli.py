@@ -15,6 +15,7 @@ from . import (
     imports,
     review,
     revisions,
+    shared,
     sources,
     store,
     ui,
@@ -92,7 +93,19 @@ def parser() -> argparse.ArgumentParser:
     create.add_argument("--json", action="store_true")
     batch_show = batches.add_parser("show")
     batch_show.add_argument("id")
+    batch_show.add_argument("--operation", type=int, help="show a prepared shared plate change")
     batch_show.add_argument("--json", action="store_true")
+    select_shared = batches.add_parser("shared", help="select explicit shared plate actions")
+    select_shared.add_argument("id")
+    select_shared.add_argument("--plan", type=Path, required=True)
+    select_shared.add_argument("--json", action="store_true")
+    prepare_shared = batches.add_parser("prepare", help="preview exact shared plate changes")
+    prepare_shared.add_argument("id")
+    prepare_shared.add_argument("--json", action="store_true")
+    apply_shared = batches.add_parser("apply", help="apply an inspected shared plate operation")
+    apply_shared.add_argument("id")
+    apply_shared.add_argument("--operation", type=int, required=True)
+    apply_shared.add_argument("--json", action="store_true")
     migrate = commands.add_parser("migrate", help="back up and upgrade the local state schema")
     migrate.add_argument("--json", action="store_true")
     source = commands.add_parser("source", help="record and review source/species/licence evidence")
@@ -160,6 +173,7 @@ def parser() -> argparse.ArgumentParser:
     how.add_argument(
         "--spec", type=Path, help="plate.py spec of the accepted crop (default: one made from it)"
     )
+    how.add_argument("--candidate", type=Path, help="a full recut.sh run from the accepted crop")
     how.add_argument("--manual", type=Path, help="a hand-edited transparent export")
     cut.add_argument("--notes", default="", help="edit notes; required with --manual")
     cut.add_argument("--json", action="store_true")
@@ -256,6 +270,7 @@ def execute(args: argparse.Namespace):
             args.spec and args.spec.resolve(),
             args.manual and args.manual.resolve(),
             args.notes,
+            args.candidate and args.candidate.resolve(),
         )
     if args.command == "revalidate":
         return cutout.revalidate(workspace, args.species)
@@ -297,8 +312,15 @@ def execute(args: argparse.Namespace):
         if args.text is not None or args.clear:
             return ui.leave_note(workspace, args.species, args.text, args.by)
         return ui.show_note(workspace, args.species)
-    if args.command == "batch" and args.batch_command == "create":
-        return store.create_batch(workspace, args.id, args.species)
+    if args.command == "batch":
+        if args.batch_command == "create":
+            return store.create_batch(workspace, args.id, args.species)
+        if args.batch_command == "shared":
+            return shared.create(workspace, args.id, args.plan.resolve())
+        if args.batch_command == "prepare":
+            return shared.prepare(workspace, args.id)
+        if args.batch_command == "apply":
+            return shared.apply(workspace, args.id, args.operation)
     with store.connect(workspace, readonly=True) as db:
         if args.command == "crop":
             return crops.show(db, workspace, args.species)
@@ -320,6 +342,11 @@ def execute(args: argparse.Namespace):
             }
         if args.command == "source":
             return sources.show(db, args.species)
+        if args.operation is not None:
+            shared.require_plan(db, args.id)
+            if not (prepared := shared.operation(db, args.id, "shared-prepare", args.operation)):
+                raise ValueError("unknown prepared operation for this shared batch")
+            return {"batch": args.id, "operation": prepared["id"], "record": prepared["record"]}
         return store.show_batch(db, args.id)
 
 
@@ -362,9 +389,27 @@ def display(command: str, result) -> None:
         print("\n".join(bird_line(bird) for bird in result) or "No matching birds.")
     elif command == "next":
         print(bird_line(result) if result else "No eligible missing birds.")
-    elif command == "batch":
-        print(f"Batch {result['id']} ({len(result['members'])} birds; research selection)")
-        print("\n".join(bird_line(bird) for bird in result["members"]))
+    elif command == "batch" and "members" in result:
+        print(f"Batch {result['id']} ({len(result['members'])} birds)")
+        for bird in result["members"]:
+            suffix = f" [{bird['shared_action']}]" if "shared_action" in bird else ""
+            print(bird_line(bird) + suffix)
+        if "shared" in result:
+            print(json.dumps(result["shared"], indent=2, ensure_ascii=False))
+    elif command == "batch" and "record" in result:
+        record = result["record"]
+        writer = record["writer"]
+        print(f"Batch {result['batch']}, prepared operation {result['operation']}")
+        for action in writer["actions"]:
+            print(f"  {action['action']:8} {action['target']}")
+            for old, new in action.get("renumber", {}).items():
+                print(f"  renumber {old} -> {new}")
+        for left, right in record.get("remove_shared", []):
+            print(f"  remove SHARED pair {left} and {right}")
+        for path, change in writer["changes"].items():
+            print(f"  {path}  {change['before'] or 'absent'} -> {change['after'] or 'absent'}")
+            for key, value in writer["entries"].get(path, {}).items():
+                print(f"    {key}  {json.dumps(value) if value is not None else 'remove entry'}")
     elif command == "feedback" and isinstance(result, list):
         for note in result:
             state = "resolved" if note["resolution"] else "open"

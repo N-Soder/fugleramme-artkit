@@ -45,7 +45,8 @@ a sample of the format.
   Unknown names, incomplete checklists and malformed input fail before writing.
   Cached coverage is not proof that a PR merged.
 - Repeating a batch name with the same members is a no-op; changing membership
-  fails. Covered, inactive, blocked or assigned birds cannot enter a new batch.
+  fails. Ordinary batches select active, unblocked, unassigned birds missing artwork.
+  Shared plate batches can explicitly select covered or off-checklist birds.
   There is no arbitrary state editing or approval bypass command.
 - Inventory calls native helpers with Python bytecode writes disabled. It records
   the Git revision, dirty status and relevant input fingerprints. It does not
@@ -327,6 +328,11 @@ clockwise) in the spec. The cut then runs on a lossless upright `scan.png` writt
 into the revision folder, and `box` and every other coordinate are in that copy's
 pixels. The approved scan itself is never rewritten.
 
+To file the first vignette cut, run `fugart crop start SPECIES FOLDER`, edit the recipe and
+run `tools/recut.sh UPSTREAM FOLDER`. Then run `fugart cutout SPECIES --candidate FOLDER`.
+It reproduces the accepted crop from the approved scan, requires a full run and passing
+QA, and keeps the recipe, disclosure and QA evidence with the immutable cut revision.
+
 The first cut builds upstream's locked environment in `.fugart/upstream-env/`
 (needs network once). Nothing is written to the checkout, and a native command
 that changes its Git status stops the run. The original scan is only read.
@@ -367,6 +373,61 @@ is partial or unexpected (a plate without its manifest entry, other changed
 files), the command stops and says what it found: repair the checkout by hand,
 either completing the import or reverting it, and run `import` again. It
 re-reads the checkout and only runs the tool once no trace of the attempt is left.
+
+## Split shared plates
+
+Create a shared batch with one to five species actions. The native BirdNET catalog resolves
+common names, scientific names and BirdNET labels, including species outside your checklist.
+Actions use the `classic` style. `add` derives the new plate's key for a species missing
+classic artwork. `replace` and `drop` name the exact existing filename relative to the style.
+`remove_shared` names exact pairs to retire from the upstream duplicate artwork exceptions.
+
+Example plan for a checkout that still has the original shared partridge plate and lacks a
+Green Warbler plate:
+
+```json
+{
+  "actions": [
+    {"species": "Green Warbler", "action": "add"},
+    {"species": "Greenish Warbler", "action": "replace", "target": "birds/phylloscopus-trochiloides.webp"},
+    {"species": "Barbary Partridge", "action": "replace", "target": "birds/alectoris-barbara.webp"},
+    {"species": "Alectoris graeca", "action": "drop", "target": "birds/alectoris-graeca-2.webp"}
+  ],
+  "remove_shared": [["birds/alectoris-barbara.webp", "birds/alectoris-graeca-2.webp"]]
+}
+```
+
+```bash
+uv run fugart batch shared plate-split --plan work/plate-split.json
+```
+
+Record and approve the source, fetch the scan, accept the crop in `fugart ui` and file a cut
+for every `add` and `replace`. Each cut needs comparison files from its accepted crop.
+The `drop` action identifies an existing variant and needs no new scan or cut.
+
+```bash
+uv run fugart batch prepare plate-split
+uv run fugart batch show plate-split --operation 12
+uv run fugart batch apply plate-split --operation 12
+```
+
+`prepare` encodes the new cuts with upstream's tools and writes the preview to the workspace.
+Inspect its operation before authorizing `apply`. The journal names each planned file and
+includes the old and new SHA-256 hashes and staged file paths. For a dropped variant, the
+plan includes moves for surviving variants and their manifest, geometry and `SHARED`
+references. The preview can be retrieved using its operation ID, shown here as `12`.
+Preparation leaves the checkout untouched.
+
+Apply uses that exact operation and checks its checkout, staged files, source approvals,
+scans, crops and cut revisions. It journals changes before touching the checkout. If a write
+is interrupted, rerun `batch apply` with the same ID. Each planned file must match the saved
+old or new bytes. If it differs, restore the matching version from the staged paths and retry.
+If checkout or evidence changes before apply starts, prepare and inspect a new operation.
+For an interrupted apply, restore any changed evidence to the recorded version before retrying.
+
+After apply, box each added or replaced bird and run `review build`. A replacement gets a
+fresh box for the new cut. Inspect and approve each final comparison and web/panel preview
+through the usual quality gate. A dropped variant's result is part of the batch apply journal.
 
 ## Checklist format
 

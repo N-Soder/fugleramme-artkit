@@ -156,7 +156,7 @@ def observe(root: Path, record: dict) -> str:
         if name == record["geometry"]:
             continue
         path = root / name
-        if not path.is_file() or sources.sha256(path) != digest:
+        if upstream.file_hash(path) != digest:
             return f"previously journaled file changed during boxing: {name}"
     if set(upstream.changed_paths(root)) - set(record["changed_before"]) - {record["geometry"]}:
         return "unrelated checkout changes during boxing"
@@ -220,6 +220,7 @@ def run(workspace: Path, identifier: str, port: int = 8081) -> dict:
         raise ValueError("port must be between 1 and 65535")
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
+        store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
@@ -290,6 +291,7 @@ def propose(
         raise ValueError("proposed box needs finite ordered normalized coordinates and notes")
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
+        store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)

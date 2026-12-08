@@ -288,10 +288,19 @@ def refresh(workspace: Path, path: Path) -> dict:
                 ),
             )
             run_id = cursor.lastrowid
-        db.execute("UPDATE species SET active=0")
+        db.execute("""UPDATE species SET active=0 WHERE key NOT IN (
+            SELECT species_key FROM events WHERE action='shared-batch-selected'
+        )""")
+        dropping = {
+            row[0]
+            for row in db.execute(
+                "SELECT species_key FROM events WHERE action='shared-batch-selected' "
+                "AND json_extract(notes, '$.action')='drop'"
+            )
+        }
         for bird in birds.values():
             exists = db.execute("SELECT 1 FROM species WHERE key=?", (bird["key"],)).fetchone()
-            state = None if bird["artwork"] else "missing"
+            state = None if bird["artwork"] or bird["key"] in dropping else "missing"
             db.execute(
                 """INSERT INTO species (key, scientific_name, common_name, label_names,
                 records, artwork, state, inventory_run) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -363,6 +372,39 @@ def find_species(db: sqlite3.Connection, identifier: str) -> dict:
     return matches[0]
 
 
+def shared_action(db: sqlite3.Connection, key: str) -> str | None:
+    """An explicit action in a shared plate batch, independent of inventory coverage."""
+    row = db.execute(
+        "SELECT notes FROM events WHERE species_key=? AND action='shared-batch-selected'",
+        (key,),
+    ).fetchone()
+    return json.loads(row[0])["action"] if row else None
+
+
+def artwork_editable(db: sqlite3.Connection, bird: dict) -> bool:
+    action = shared_action(db, bird["key"])
+    return action != "drop" and (not bird["artwork"] or action == "replace")
+
+
+def require_shared_reconciled(db: sqlite3.Connection, key: str | None = None) -> None:
+    if int(config(db)["schema_version"]) < 4:
+        return
+    pending = db.execute(
+        """SELECT o.record_json FROM operations o WHERE kind='shared-apply' AND state='started'
+        AND (? IS NULL OR EXISTS (
+            SELECT 1 FROM json_each(o.record_json, '$.writer.actions')
+            WHERE json_extract(value, '$.key')=?
+        ))""",
+        (key, key),
+    ).fetchone()
+    if pending:
+        record = json.loads(pending[0])
+        raise ValueError(
+            f"pending shared plate update; rerun fugart batch apply {record['batch']} "
+            f"--operation {record['prepare_operation']} to reconcile it"
+        )
+
+
 def effective_species(db: sqlite3.Connection, rows, reading=None) -> list[dict]:
     """Birds as they stand now; `reading` is the request's review.Reading, if it has one."""
     from . import review
@@ -408,7 +450,10 @@ def next_species(db: sqlite3.Connection, batch: str | None) -> dict | None:
         if not db.execute("SELECT 1 FROM batches WHERE id=?", (batch,)).fetchone():
             raise ValueError(f"unknown batch: {batch}")
         query = """SELECT s.* FROM species s JOIN batch_members m ON s.key=m.species_key
-        WHERE m.batch_id=? AND s.active=1 AND s.state='missing' AND s.artwork='[]'
+        WHERE m.batch_id=? AND s.active=1 AND s.state='missing'
+        AND (s.artwork='[]' OR EXISTS (
+            SELECT 1 FROM events e WHERE e.species_key=s.key AND e.action='shared-batch-selected'
+            AND json_extract(e.notes, '$.action')='replace'))
         AND s.blocked_reason IS NULL ORDER BY s.records DESC, s.key LIMIT 1"""
         row = db.execute(query, (batch,)).fetchone()
     else:
@@ -427,6 +472,8 @@ def show_species(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
         "SELECT batch_id FROM batch_members WHERE species_key=?", (bird["key"],)
     ).fetchone()
     bird["batch"] = row[0] if row else None
+    if action := shared_action(db, bird["key"]):
+        bird["shared_action"] = action
     bird["events"] = [
         dict(e)
         for e in db.execute("SELECT * FROM events WHERE species_key=? ORDER BY id", (bird["key"],))
@@ -440,6 +487,8 @@ def show_species(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
 
 
 def show_batch(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
+    from . import review, shared
+
     row = db.execute("SELECT * FROM batches WHERE id=?", (identifier,)).fetchone()
     if row is None:
         raise ValueError(f"unknown batch: {identifier}")
@@ -448,18 +497,29 @@ def show_batch(db: sqlite3.Connection, identifier: str, reading=None) -> dict:
         ON s.key=m.species_key WHERE m.batch_id=? ORDER BY s.key""",
         (identifier,),
     )
-    return dict(row) | {"members": effective_species(db, members, reading)}
+    reading = reading or review.Reading(db)
+    result = dict(row) | {"members": effective_species(db, members, reading)}
+    if int(config(db)["schema_version"]) >= 4 and (plan := shared.selection(db, identifier)):
+        result["shared"] = shared.summary(db, identifier, plan, reading)
+        actions = {action["key"]: action for action in plan["actions"]}
+        for member in result["members"]:
+            member["shared_action"] = actions[member["key"]]["action"]
+    return result
 
 
-def create_batch(workspace: Path, identifier: str, names: list[str]) -> dict:
-    if not names or len(names) > 5:
-        raise ValueError("a batch needs one to five species")
+def validate_batch_id(identifier: str) -> None:
     if (
         not identifier
         or len(identifier) > 80
         or not all(c.isascii() and (c.isalnum() or c in "-_") for c in identifier)
     ):
         raise ValueError("batch id must be 1-80 ASCII letters, numbers, hyphens or underscores")
+
+
+def create_batch(workspace: Path, identifier: str, names: list[str]) -> dict:
+    if not names or len(names) > 5:
+        raise ValueError("a batch needs one to five species")
+    validate_batch_id(identifier)
     with mutation_lock(workspace), connect(workspace) as db:
         db.execute("BEGIN IMMEDIATE")
         birds = [find_species(db, name) for name in names]
@@ -468,7 +528,7 @@ def create_batch(workspace: Path, identifier: str, names: list[str]) -> dict:
             raise ValueError("batch species must be unique (including aliases)")
         if db.execute("SELECT 1 FROM batches WHERE id=?", (identifier,)).fetchone():
             existing = show_batch(db, identifier)
-            if keys != {bird["key"] for bird in existing["members"]}:
+            if "shared" in existing or keys != {bird["key"] for bird in existing["members"]}:
                 raise ValueError(f"batch {identifier} already has different members")
             return existing | {"created": False}
         for bird in birds:

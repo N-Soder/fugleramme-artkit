@@ -127,6 +127,7 @@ def inside(box: list, point) -> bool:
 def ready(db: sqlite3.Connection, identifier: str) -> dict:
     store.require_operations(db)
     bird = store.find_species(db, identifier)
+    store.require_shared_reconciled(db, bird["key"])
     if not bird["active"] or bird["blocked_reason"] or bird["state"] not in PHASES:
         raise ValueError("a crop needs an active, unblocked bird with a downloaded scan and no PR")
     return bird
