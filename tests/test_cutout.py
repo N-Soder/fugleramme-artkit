@@ -253,12 +253,14 @@ def test_schema_two_workspace_migrates_before_cutting(downloaded):
     with sqlite3.connect(workspace / ".fugart/state.sqlite3") as db:
         db.execute("DROP TABLE operations")
         db.execute("DROP TABLE artifacts")
+        db.execute("ALTER TABLE species DROP COLUMN kind")
+        db.execute("ALTER TABLE species DROP COLUMN region")
         db.execute("UPDATE meta SET value='2' WHERE key='schema_version'")
     spec = write_spec(workspace, scan)
     assert "fugart migrate" in cutout(workspace, "--spec", str(spec), ok=False)
     assert cli(workspace, "show", "Welcome Swallow", "--json")["cutout"] is None
     result = cli(workspace, "migrate", "--json")
-    assert (result["schema_version"], result["changed"]) == (4, True)
+    assert (result["schema_version"], result["changed"]) == (5, True)
     with sqlite3.connect(result["backup"]) as backup:
         assert backup.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
             "2",

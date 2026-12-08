@@ -677,6 +677,10 @@ function gateUpstream(el, b) {
 }
 
 function gateBox(el, b) {
+  if (b.kind === "perch") {
+    el.innerHTML = decision("none", "No box for a perch", `<p>The frame draws a perch alone on an empty page, sized to the page, so it has no bird box. The final step shows it that way.</p>`);
+    return;
+  }
   if (!b.plate) {
     el.innerHTML = decision("wait", "No box to draw yet", `<p>The bird box is drawn on the filed plate. The agent files it first.</p>`);
     return;

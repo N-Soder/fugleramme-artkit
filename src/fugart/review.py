@@ -56,6 +56,21 @@ class Reading:
         return shown[key]
 
 
+# A perch is drawn alone on an empty page, as the frame draws it, on a fixed day so the
+# preview does not mirror on alternate days (draw_perch flips a perch every other lap).
+PERCH_PAGE = (
+    "import sys; from pathlib import Path; "
+    "from fugleramme.config import DEFAULT_PANEL_SIZE, PANEL_SIZES; "
+    "from fugleramme.render.dither import dither; "
+    "from fugleramme.render.page import blank, draw_perch; "
+    "out, plate = Path(sys.argv[1]), Path(sys.argv[2]); out.mkdir(parents=True); "
+    "size = PANEL_SIZES[DEFAULT_PANEL_SIZE]; "
+    "web = blank(size, True); draw_perch(web, [plate], 0, True); web.save(out / 'web.png'); "
+    "panel = blank(size, False); draw_perch(panel, [plate], 0, False); "
+    "dither(panel).save(out / 'panel.png')"
+)
+
+
 def accounted_revision(db: sqlite3.Connection, root: Path) -> str:
     head = upstream.run(["git", "rev-parse", "HEAD"], root)
     imports.accounted_changes(db, root, head)
@@ -66,11 +81,15 @@ def snapshot(
     db: sqlite3.Connection, workspace: Path, bird: dict, reading: Reading | None = None
 ) -> dict:
     root = Path(store.config(db)["upstream_path"])
+    perch = bird.get("kind") == "perch"
     imported = imports.show(db, bird["key"])
-    boxed = boxing.show(db, bird["key"])
+    # A perch has no box: the page draws it alone, sized to the page (#22).
+    boxed = None if perch else boxing.show(db, bird["key"])
     source = sources.current(db, bird["key"])
     cut = cutout.show(db, workspace, bird["key"])["current"]
-    if not imported or imported["state"] != "complete" or not boxed or boxed["state"] != "complete":
+    if not imported or imported["state"] != "complete":
+        raise ValueError("review requires a completed import journal")
+    if not perch and (not boxed or boxed["state"] != "complete"):
         raise ValueError("review requires completed import and box journals")
     if not source or not source["approval"] or not cut or not cut["intact"] or cut["superseded"]:
         raise ValueError("review requires intact approved source and cut")
@@ -84,29 +103,47 @@ def snapshot(
     scan = json.loads(downloaded[0])
     if sources.sha256(fetch.scan_path(workspace, scan["path"])) != scan["sha256"]:
         raise ValueError("original scan checksum mismatch")
-    made, box = imported["record"], boxed["record"]
+    made, box = imported["record"], boxed["record"] if boxed else None
     if (
         cut["revision"] != made["cut_revision"]
         or source["revision"] != made["source_revision"]
         or source["approval"]["fingerprint"] != source["fingerprint"]
-        or box.get("import_operation") != imported["id"]
-        or box.get("cut_revision") != cut["revision"]
-        or box.get("plate_sha256") != made["plate_sha256"]
+        or (
+            box
+            and (
+                box.get("import_operation") != imported["id"]
+                or box.get("cut_revision") != cut["revision"]
+                or box.get("plate_sha256") != made["plate_sha256"]
+            )
+        )
     ):
         raise ValueError("import source or cut changed")
     entry = json.loads((root / made["manifest"]).read_text()).get(made["manifest_key"])
-    geometry = json.loads((root / box["geometry"]).read_text()).get(box["geometry_key"])
+    geometry = (
+        json.loads((root / box["geometry"]).read_text()).get(box["geometry_key"]) if box else None
+    )
     plate_sha = sources.sha256(root / made["plate"])
     if (
         plate_sha != made["plate_sha256"]
         or entry != made["manifest_entry"]
-        or geometry != box["geometry_entry"]
+        or (box and geometry != box["geometry_entry"])
     ):
         raise ValueError("imported artwork or saved box changed")
     # This also rejects unrelated unjournaled edits before generating new evidence.
     revision = reading.revision(root) if reading else accounted_revision(db, root)
     # Only where the journal has it: adding it to older boxes would make their reviews stale.
-    drawn_by = {"box_origin": box["box_origin"]} if "box_origin" in box else {}
+    drawn_by = {"box_origin": box["box_origin"]} if box and "box_origin" in box else {}
+    if perch:
+        return {
+            "upstream_revision": revision,
+            "source_fingerprint": source["fingerprint"],
+            "source_approval": source["approval"],
+            "cut_revision": cut["revision"],
+            "import_operation": imported["id"],
+            "plate": made["plate"],
+            "plate_sha256": plate_sha,
+            "manifest_entry": entry,
+        }
     return {
         "upstream_revision": revision,
         "source_fingerprint": source["fingerprint"],
@@ -187,7 +224,7 @@ def effective(db: sqlite3.Connection, bird: dict, reading: Reading) -> dict:
         database = db.execute("PRAGMA database_list").fetchone()[2]
         current = reading.show(Path(database).parent.parent, bird["key"])
         if not current or not current["approved"]:
-            return bird | {"state": "boxed"}
+            return bird | {"state": "imported" if bird.get("kind") == "perch" else "boxed"}
     return bird
 
 
@@ -195,12 +232,14 @@ def build(workspace: Path, identifier: str) -> dict:
     with store.mutation_lock(workspace), store.connect(workspace) as db:
         store.require_operations(db)
         bird = store.find_species(db, identifier)
-        if (
-            not bird["active"]
-            or bird["blocked_reason"]
-            or bird["state"] not in ("boxed", "approved")
-        ):
-            raise ValueError("review requires an active unblocked boxed bird")
+        perch = bird.get("kind") == "perch"
+        ready = ("imported", "approved") if perch else ("boxed", "approved")
+        if not bird["active"] or bird["blocked_reason"] or bird["state"] not in ready:
+            raise ValueError(
+                "review requires an active unblocked imported perch"
+                if perch
+                else "review requires an active unblocked boxed bird"
+            )
         if why := crops.mismatch(db, workspace, bird["key"]):
             raise ValueError(why)
         before = snapshot(db, workspace, bird)
@@ -243,10 +282,12 @@ def build(workspace: Path, identifier: str) -> dict:
                     indent=2,
                 )
             )
-            for script, args in [
-                ("tools/platereview/build.py", [str(folder)]),
-                ("tools/preview_plates.py", [str(folder / "preview"), before["plate"]]),
-            ]:
+            preview = (
+                ("-c", [PERCH_PAGE, str(folder / "preview"), before["plate"]])
+                if perch
+                else ("tools/preview_plates.py", [str(folder / "preview"), before["plate"]])
+            )
+            for script, args in [("tools/platereview/build.py", [str(folder)]), preview]:
                 result = upstream.native(root, workspace, script, *args)
                 record["commands"].append(result)
                 if result["returncode"]:

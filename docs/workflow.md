@@ -451,6 +451,33 @@ A species can be in one batch per workspace, so this files one variant per bird.
 plate comes from the same scan as an existing one, upstream's duplicate check fails until
 the pair is listed in `SHARED` there.
 
+## Add a perch
+
+A perch is the bare branch the frame draws on an empty page. Upstream names each for its plant
+and part (`banksia-branch`, `oak-shoot`) and tags it with the region the plant is native to,
+one of the keys of `PERCH_REGIONS` in upstream's `src/fugleramme/names.py`:
+
+```bash
+uv run fugart migrate   # once: perches need schema 5
+uv run fugart perch banksia-branch --plant "Banksia ericifolia" --region oceania
+```
+
+This creates a shared batch, `banksia-branch-perch` (`--batch` names another), adding
+`perches/banksia-branch.webp`. It refuses a name that is not lowercase words with hyphens, an
+unknown region, and a file upstream already has. A perch is not on any checklist, so an
+inventory refresh leaves it alone, and `status` counts birds only.
+
+The source record is a bird's: `scientific_name` and `historical_name` are the plant's names,
+and `taxonomy_urls` point at a botanical reference such as POWO. Then approve, fetch, accept the
+crop and cut as for a bird (`CUTTING.md`, "Perches"). The cut's preview puts the perch on the
+page's paper through `add_bird.py`'s own `prepare` and `preview`; `add_bird.py` itself files
+birds only. `batch prepare` and `batch apply` write the plate and its manifest entry, with
+`source`, `url` and `region`.
+
+A perch has no box: `fugart box` refuses it and `fugart ui` passes over that step. `review
+build` shows it as the frame would, alone on an empty page for the web and the panel, drawn
+by upstream's `draw_perch`, and the final approval is as for a bird.
+
 ## Checklist format
 
 `inventory --checklist PATH` accepts JSON:

@@ -112,6 +112,13 @@ def parser() -> argparse.ArgumentParser:
     variant.add_argument("species")
     variant.add_argument("--batch", help="batch id (default: <species key>-variant)")
     variant.add_argument("--json", action="store_true")
+    perch = commands.add_parser("perch", help="select a bare perch to add (named for its plant)")
+    perch.add_argument("name", help="plant and part in lowercase words, e.g. banksia-branch")
+    perch.add_argument("--plant", required=True, help="the plant's scientific name")
+    perch.add_argument("--region", required=True, help="upstream region the plant is native to")
+    perch.add_argument("--common", help="a common name to show (default: from the name)")
+    perch.add_argument("--batch", help="batch id (default: <name>-perch)")
+    perch.add_argument("--json", action="store_true")
     migrate = commands.add_parser("migrate", help="back up and upgrade the local state schema")
     migrate.add_argument("--json", action="store_true")
     source = commands.add_parser("source", help="record and review source/species/licence evidence")
@@ -318,6 +325,10 @@ def execute(args: argparse.Namespace):
         if args.text is not None or args.clear:
             return ui.leave_note(workspace, args.species, args.text, args.by)
         return ui.show_note(workspace, args.species)
+    if args.command == "perch":
+        return shared.perch(
+            workspace, args.name, args.plant, args.region, common=args.common, batch=args.batch
+        )
     if args.command == "variant":
         return shared.variant(workspace, args.species, args.batch)
     if args.command == "batch":
@@ -397,7 +408,7 @@ def display(command: str, result) -> None:
         print("\n".join(bird_line(bird) for bird in result) or "No matching birds.")
     elif command == "next":
         print(bird_line(result) if result else "No eligible missing birds.")
-    elif command in ("batch", "variant") and "members" in result:
+    elif command in ("batch", "variant", "perch") and "members" in result:
         print(f"Batch {result['id']} ({len(result['members'])} birds)")
         for bird in result["members"]:
             suffix = f" [{bird['shared_action']}]" if "shared_action" in bird else ""

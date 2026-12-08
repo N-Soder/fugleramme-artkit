@@ -166,11 +166,13 @@ def test_schema_three_workspace_migrates_before_importing(reviewable):
     workspace, _ = reviewable
     with sqlite3.connect(workspace / ".fugart/state.sqlite3") as db:
         db.execute("DROP TABLE operations")
+        db.execute("ALTER TABLE species DROP COLUMN kind")
+        db.execute("ALTER TABLE species DROP COLUMN region")
         db.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
     assert "fugart migrate" in bring_in(workspace, ok=False)
     assert cli(workspace, "show", "Welcome Swallow", "--json")["import"] is None
     result = cli(workspace, "migrate", "--json")
-    assert (result["schema_version"], result["changed"]) == (4, True)
+    assert (result["schema_version"], result["changed"]) == (5, True)
     assert bring_in(workspace)["phase"] == "imported"
 
 

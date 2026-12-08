@@ -24,6 +24,7 @@ finished plate, and every cut is kept. Upstream's own tools do the cutting and r
 | `batch create` | Picks one to five missing birds. |
 | `batch shared` | Selects explicit additions, replacements and variant removals together. `batch prepare` previews the exact changes and `batch apply` files an inspected operation. |
 | `variant` | Selects another plate for a bird that already has one, filed at the next free number. One per bird per workspace; it then follows the `batch shared` path. |
+| `perch` | Selects a bare perch, named for its plant (`banksia-branch`), with the region it is native to. Cut like a bird and filed to `perches/` through the `batch shared` path, with no box. |
 | `source record` | Records a plate with its licence and taxonomy evidence. A changed record is a new revision: it needs approving again, and the bird is cut again. After an import, `withdraw` first. |
 | `source approve` ✋ | A person checks the plate, species and licence. |
 | `fetch` | Downloads and verifies the scan. |
