@@ -106,6 +106,12 @@ def parser() -> argparse.ArgumentParser:
     apply_shared.add_argument("id")
     apply_shared.add_argument("--operation", type=int, required=True)
     apply_shared.add_argument("--json", action="store_true")
+    variant = commands.add_parser(
+        "variant", help="select another plate for a bird that already has one (one per bird)"
+    )
+    variant.add_argument("species")
+    variant.add_argument("--batch", help="batch id (default: <species key>-variant)")
+    variant.add_argument("--json", action="store_true")
     migrate = commands.add_parser("migrate", help="back up and upgrade the local state schema")
     migrate.add_argument("--json", action="store_true")
     source = commands.add_parser("source", help="record and review source/species/licence evidence")
@@ -312,6 +318,8 @@ def execute(args: argparse.Namespace):
         if args.text is not None or args.clear:
             return ui.leave_note(workspace, args.species, args.text, args.by)
         return ui.show_note(workspace, args.species)
+    if args.command == "variant":
+        return shared.variant(workspace, args.species, args.batch)
     if args.command == "batch":
         if args.batch_command == "create":
             return store.create_batch(workspace, args.id, args.species)
@@ -389,7 +397,7 @@ def display(command: str, result) -> None:
         print("\n".join(bird_line(bird) for bird in result) or "No matching birds.")
     elif command == "next":
         print(bird_line(result) if result else "No eligible missing birds.")
-    elif command == "batch" and "members" in result:
+    elif command in ("batch", "variant") and "members" in result:
         print(f"Batch {result['id']} ({len(result['members'])} birds)")
         for bird in result["members"]:
             suffix = f" [{bird['shared_action']}]" if "shared_action" in bird else ""

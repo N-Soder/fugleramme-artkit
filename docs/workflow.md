@@ -378,8 +378,10 @@ re-reads the checkout and only runs the tool once no trace of the attempt is lef
 
 Create a shared batch with one to five species actions. The native BirdNET catalog resolves
 common names, scientific names and BirdNET labels, including species outside your checklist.
-Actions use the `classic` style. `add` derives the new plate's key for a species missing
-classic artwork. `replace` and `drop` name the exact existing filename relative to the style.
+Actions use the `classic` style. `add` files the species' next free plate: `<key>.webp` for
+a species missing classic artwork, otherwise the next number after its last variant
+(`<key>-2.webp`, `<key>-3.webp`), as upstream's `add_bird.py` numbers them. `replace` and
+`drop` name the exact existing filename relative to the style.
 `remove_shared` names exact pairs to retire from the upstream duplicate artwork exceptions.
 
 Example plan for a checkout that still has the original shared partridge plate and lacks a
@@ -428,6 +430,26 @@ For an interrupted apply, restore any changed evidence to the recorded version b
 After apply, box each added or replaced bird and run `review build`. A replacement gets a
 fresh box for the new cut. Inspect and approve each final comparison and web/panel preview
 through the usual quality gate. A dropped variant's result is part of the batch apply journal.
+
+## Add a variant plate
+
+A bird that already has a plate can get another one, such as the other sex, a different
+plumage or another artist's plate:
+
+```bash
+uv run fugart variant "Common Blackbird"
+```
+
+This creates a shared batch, `turdus-merula-variant` (`--batch` names another), with one
+`add` action whose target is the next free number, here `birds/turdus-merula-2.webp`. The
+existing plates stay as they are. From there it is the shared plate path above: record and
+approve the source, fetch, accept the crop and cut, then `batch prepare`, `batch apply`, box
+and review. `prepare` refuses if upstream has gained or lost a variant of that bird since
+the batch was created; select it again in a fresh workspace.
+
+A species can be in one batch per workspace, so this files one variant per bird. If the new
+plate comes from the same scan as an existing one, upstream's duplicate check fails until
+the pair is listed in `SHARED` there.
 
 ## Checklist format
 

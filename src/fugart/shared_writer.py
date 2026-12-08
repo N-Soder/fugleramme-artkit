@@ -266,8 +266,8 @@ def prepare(
         variants = _variants(root, key)
         path = f"{STYLE}/{target}"
         if kind == "add":
-            if variants or target != _variant(key, 1, ".webp"):
-                raise ValueError(f"add requires a species with no classic variants: {key}")
+            if target != _variant(key, len(variants) + 1, ".webp"):
+                raise ValueError(f"add files the next free variant of {key}, not {target}")
             if target in manifest or target in geometry:
                 raise ValueError(f"metadata already names new target {target}")
             originals[path] = None
