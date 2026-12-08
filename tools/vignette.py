@@ -31,7 +31,7 @@ tailoff (a stroke clipped by the scan's trimmed page edge, thinned out along its
 brush texture: see `tailoff` below),
 sky (painted sky retoned on purpose: ignored here, read by qa.py),
 enclosed pockets always kept and page-toned (PR #322),
-t0/t1 (matte thresholds), reach (px from ink within which faint tone joined to it is
+t0/t1 (matte thresholds: raise them to fade show-through text), reach (px from ink within which faint tone joined to it is
 kept), tol (final background tolerance), sigma, margin, close.
 """
 
@@ -48,6 +48,7 @@ from PIL import Image, ImageDraw, ImageFilter
 PAPER = np.array([0xF0, 0xEC, 0xE5], dtype=np.float32)
 HALO_SHIPPED = 17
 SCALE = 8  # the background field is smooth, so it is solved at 1/8 size
+WORK = 2400  # plate.py's longest working-crop side; seeds and polygons are in these px
 
 
 def region(polygons, size):
@@ -434,9 +435,27 @@ def field_key(crop_path, p):
     return digest.hexdigest()
 
 
+def check_size(crop_path):
+    """Refuse a crop bigger than plate.py makes, before decoding it.
+
+    A full-resolution scan (48 MP on Wikimedia Commons) runs the background field for
+    many minutes at several GB of memory. Shrinking it silently would move every seed and
+    polygon, so the crop is shrunk once, on purpose, and the params drawn on that.
+    """
+    with Image.open(crop_path) as image:
+        w, h = image.size
+    if max(w, h) > WORK:
+        sys.exit(
+            f"crop.png is {w}x{h}; vignette.py works on a crop at most {WORK} px on its long "
+            "side, as `fugart crop start` and plate.py make it. Shrink it first and draw "
+            "seeds and polygons on the shrunk crop (CUTTING.md, 'Cutting outside fugart')."
+        )
+
+
 def main(folder, *, use_cache=False):
     p = json.loads((folder / "params.json").read_text())
     crop_path = folder / "crop.png"
+    check_size(crop_path)
     native = np.asarray(Image.open(crop_path).convert("RGB"), np.float32)
     px = native
     h, w = px.shape[:2]
