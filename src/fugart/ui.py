@@ -69,6 +69,7 @@ NOTE_LIMIT = 120
 # The CLI still asks for --notes; only the page fills these in.
 APPROVAL_NOTES = {
     "source": "Approved in fugart ui: reviewed plate, species and licence evidence",
+    "perch-source": "Approved in fugart ui: reviewed plate, plant, region and licence evidence",
     "review": "Approved in fugart ui: reviewed comparison and web/panel previews",
 }
 
@@ -662,7 +663,9 @@ def act(workspace: Path, path: str, data: dict):
     if path == "/api/source/approve":
         if data.get("confirm") is not True:
             raise ValueError("tick that you checked the source, species and licence")
-        notes = notes.strip() or APPROVAL_NOTES["source"]
+        with store.connect(workspace, readonly=True) as db:
+            perch = store.find_species(db, key).get("kind") == "perch"
+        notes = notes.strip() or APPROVAL_NOTES["perch-source" if perch else "source"]
         return sources.approve(workspace, key, int(data["revision"]), who, notes)
     if path == "/api/crop/accept":
         names = ("source_fingerprint", "scan_sha256", "proposal", "rotate", "box", "seed")

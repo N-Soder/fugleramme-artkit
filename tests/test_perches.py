@@ -4,6 +4,7 @@ import json
 import shutil
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -116,6 +117,14 @@ def test_a_perch_needs_a_plant_name_a_known_region_and_a_free_file(perches):
         (PERCH, "perch", "oceania")
     ]
     assert not select(workspace)["created"]
+    printed = subprocess.run(
+        [sys.executable, "-m", "fugart.cli", "--workspace", str(workspace), "perch", PERCH]
+        + ["--plant", "Banksia ericifolia", "--region", "oceania"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert f"Batch {PERCH}-perch (1 perch)" in printed
     assert cli(workspace, "status", "--json")["total"] == before["total"]
     # A checklist lists birds; a refresh leaves the perch in the workflow.
     store.refresh(workspace, checklist(workspace / "work/again.json", ["Turdus merula"]))
@@ -123,8 +132,8 @@ def test_a_perch_needs_a_plant_name_a_known_region_and_a_free_file(perches):
         assert store.find_species(db, PERCH)["active"]
 
 
-def test_a_perch_goes_from_source_to_final_review_without_a_box(perches, monkeypatch):
-    workspace, checkout, source_path = perches
+def file_perch(workspace, source_path):
+    """Select, source, approve, fetch, crop and cut the perch, ready for its batch."""
     select(workspace)
     record = workspace / "work/perch-source.json"
     record.write_text(
@@ -134,10 +143,21 @@ def test_a_perch_goes_from_source_to_final_review_without_a_box(perches, monkeyp
         )
     )
     source = sources.record(workspace, PERCH, record)
-    sources.approve(workspace, PERCH, source["revision"], "Test reviewer", "Fixture")
+    approved = ui.act(
+        workspace,
+        "/api/source/approve",
+        {"species": PERCH, "revision": source["revision"], "reviewer": "Test", "confirm": True},
+    )
     fetch.acquire(workspace, PERCH)
     accept_crop(workspace, PERCH, [0, 0, 800, 700])
     assert cutout.run(workspace, PERCH, None, None, "Perch fixture")["phase"] == "needs-review"
+    return approved
+
+
+def test_a_perch_goes_from_source_to_final_review_without_a_box(perches, monkeypatch):
+    workspace, checkout, source_path = perches
+    approved = file_perch(workspace, source_path)
+    assert approved["approval"]["notes"] == ui.APPROVAL_NOTES["perch-source"]
 
     prepared = shared.prepare(workspace, f"{PERCH}-perch")
     target = f"perches/{PERCH}.webp"
@@ -177,6 +197,45 @@ def test_a_perch_goes_from_source_to_final_review_without_a_box(perches, monkeyp
     assert calls == ["tools/platereview/build.py", "-c"]
     review.approve(workspace, PERCH, built["id"], "Test reviewer", "Reviewed fixture")
     assert cli(workspace, "show", PERCH, "--json")["state"] == "approved"
+
+
+def test_an_imported_perch_is_recut_by_replace_without_a_box(perches, monkeypatch):
+    workspace, checkout, source_path = perches
+    file_perch(workspace, source_path)
+    prepared = shared.prepare(workspace, f"{PERCH}-perch")
+    shared.apply(workspace, f"{PERCH}-perch", prepared["operation"])
+    target = checkout / STYLE / f"perches/{PERCH}.webp"
+    manifest = (checkout / MANIFEST).read_bytes()
+    before = upstream.file_hash(target)
+
+    folder = workspace / "work/perch-recut"
+    folder.mkdir()
+    with store.connect(workspace, readonly=True) as db:
+        old = workspace / cutout.show(db, workspace, PERCH)["current"]["path"]
+    shutil.copyfile(old / "crop.png", folder / "crop.png")
+    with Image.open(old / "cut.png") as cut:
+        size = cut.size
+    recut = Image.new("RGBA", size, (0, 0, 0, 0))
+    recut.paste((30, 90, 30, 255), (2, 2, size[0] - 2, size[1] - 2))
+    for name in ("cut.png", "final.png"):
+        recut.save(folder / name)
+    (folder / "params.json").write_text('{"drop": []}')
+
+    result = revisions.replace(workspace, PERCH, folder, "Drop edge widened")
+    assert (result["phase"], result["cut_revision"], result["geometry_entry"]) == (
+        "imported",
+        2,
+        None,
+    )
+    assert upstream.file_hash(target) != before
+    assert (checkout / MANIFEST).read_bytes() == manifest
+    assert not list(checkout.rglob("geometry.json"))
+    with store.connect(workspace, readonly=True) as db:
+        made = store.find_species(db, PERCH)
+        assert review.snapshot(db, workspace, made)["cut_revision"] == 2
+    assert ui.bird(workspace, PERCH)["gates"]["final"] == "current"
+    # The same files again file nothing new.
+    assert "unchanged" in revisions.replace(workspace, PERCH, folder, "Again")
 
 
 def test_the_writer_adds_a_perch_only_as_a_new_file_with_a_region(perches, tmp_path):

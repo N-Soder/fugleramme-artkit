@@ -79,6 +79,7 @@ Approvals call the same functions as the CLI, with your name and an explicit tic
 in for the `--confirm` flags. The name comes from the Reviewer field at the top right and is
 required. Notes are optional on the page: left blank, the approval records what the tick
 attests ("Approved in fugart ui: reviewed plate, species and licence evidence" for a source,
+"... reviewed plate, plant, region and licence evidence" for a perch's source,
 "Approved in fugart ui: reviewed comparison and web/panel previews" for the final review).
 The CLI still requires `--notes`. "Send back with this note" queues the note in
 `work/feedback.jsonl`. An
@@ -477,6 +478,10 @@ birds only. `batch prepare` and `batch apply` write the plate and its manifest e
 A perch has no box: `fugart box` refuses it and `fugart ui` passes over that step. `review
 build` shows it as the frame would, alone on an empty page for the web and the panel, drawn
 by upstream's `draw_perch`, and the final approval is as for a bird.
+
+To recut an imported or approved perch, file the candidate with `fugart replace`, as for a
+boxed bird. It writes the plate alone, with no box and no `geometry.json` entry, leaves the
+manifest entry as it is, and returns the perch to `imported` for a new review.
 
 ## Checklist format
 
