@@ -64,7 +64,7 @@ Tested against Fugleramme v0.28.1 (`2cf70e5`). A weekly CI job checks the curren
 
 ```bash
 git clone https://github.com/arnegiacomo/fugleramme ~/src/fugleramme
-git clone https://github.com/N-Soder/fugleramme-artkit ~/src/artkit
+git clone https://github.com/N-Soder/artkit ~/src/artkit
 cd ~/src/artkit
 uv sync --locked
 

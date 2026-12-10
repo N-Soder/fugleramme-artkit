@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/N-Soder/fugleramme-artkit"
+Repository = "https://github.com/N-Soder/artkit"
 Fugleramme = "https://github.com/arnegiacomo/fugleramme"
 
 [project.scripts]
