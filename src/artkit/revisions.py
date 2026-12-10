@@ -400,7 +400,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             box_disclosure = (
                 "Previous cut was a manual export with no crop to project through: its bird "
                 "box is carried over unchanged and may not fit this cut. Check or redraw it "
-                "(fugart box) before sign-off."
+                "(artkit box) before sign-off."
             )
         else:
             box = project_box(

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>fugart</title>
+<title>artkit</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <style>
 :root {
@@ -226,7 +226,7 @@ pre.body { white-space: pre-wrap; font: 13px/1.55 var(--mono); background: var(-
 <body>
 <div class="app">
   <header>
-    <div class="mark"><img src="/icon.png" alt="" width="32" height="32"><span>fugart<small>missing artwork for fugleramme</small></span></div>
+    <div class="mark"><img src="/icon.png" alt="" width="32" height="32"><span>artkit<small>missing artwork for fugleramme</small></span></div>
     <div class="coverage" id="coverage"></div>
     <div class="spacer"></div>
     <a class="inbox zero" id="inbox" href="#feedback">No open notes</a>
@@ -316,7 +316,7 @@ function renderNav() {
         <div class="s">${esc(m.scientific_name)}${m.shared_action ? " · " + esc(m.shared_action) : ""}</div>
         <div class="dots">${m.shared_action === "drop" ? "" : GATES.map(([g]) => `<i class="${m.gates[g]}" title="${g}: ${m.gates[g]}"></i>`).join("")}</div>
       </a>`).join("")}
-  `).join("") || `<p class="hint">No batches yet. Create one with <code>fugart batch create</code>.</p>`;
+  `).join("") || `<p class="hint">No batches yet. Create one with <code>artkit batch create</code>.</p>`;
 }
 
 async function refresh() {
@@ -372,7 +372,7 @@ function feedbackCard(b, gate) {
       <div class="by">${esc(n.by)} · ${esc(n.at.slice(0, 16).replace("T", " "))}${n.resolution ? ` · resolved by ${esc(n.resolution.by)}: ${esc(n.resolution.notes)}` : ""}</div></div>`).join("")}
     <textarea id="fb" placeholder="What should change? Be specific: where on the plate, what's wrong."></textarea>
     <div class="row"><button class="btn stop" id="fbsend">Send back with this note</button></div>
-    <p class="hint" style="margin-top:8px">Notes queue for the agent: <code>fugart feedback</code>.</p>
+    <p class="hint" style="margin-top:8px">Notes queue for the agent: <code>artkit feedback</code>.</p>
   </div>`;
 }
 function wireFeedback(b, gate) {
@@ -437,7 +437,7 @@ function gateSource(el, b) {
   const s = b.source;
   if (!s) {
     el.innerHTML = decision("wait", "No source to approve yet",
-      `<p>An agent researches a plate and records it with <code>fugart source record</code>; it then shows here for you to approve.</p>`)
+      `<p>An agent researches a plate and records it with <code>artkit source record</code>; it then shows here for you to approve.</p>`)
       + `<div class="panel wide">${feedbackCard(b, "source")}</div>`;
     return wireFeedback(b, "source");
   }
@@ -465,7 +465,7 @@ function gateSource(el, b) {
 function gateScan(el, b) {
   el.innerHTML = decision("none", "No approval at this step. The agent fetches the scan the approved source names.") + `<div class="panel"><div>${b.scan
     ? `<div class="stage page"><img src="${file(b.scan, 1600)}" alt="Fetched scan"></div>`
-    : `<div class="card"><h3>Not fetched yet</h3><p>Run <code>fugart fetch ${esc(b.key)}</code>. It downloads the master the approved source names and checks it decodes.</p></div>`}
+    : `<div class="card"><h3>Not fetched yet</h3><p>Run <code>artkit fetch ${esc(b.key)}</code>. It downloads the master the approved source names and checks it decodes.</p></div>`}
     </div><div>${b.scan ? `<div class="card"><h3><span class="pill ok">Fetched</span></h3><p class="hint">${esc(b.scan)}</p></div>` : ""}${feedbackCard(b, "scan")}</div></div>`;
   wireFeedback(b, "scan");
 }
@@ -671,7 +671,7 @@ document.addEventListener("fullscreenchange", () => { if (!document.fullscreenEl
 function gateUpstream(el, b) {
   el.innerHTML = decision("none", "No approval at this step. The agent files the reviewed cut in your checkout, uncommitted.") + `<div class="panel"><div>${b.plate
     ? `<div class="stage page"><img src="${file("upstream/" + b.plate, 1600)}" alt="Filed plate"></div>`
-    : `<div class="card"><h3>Not filed yet</h3><p>The agent files the reviewed cut with <code>fugart import</code> (or <code>fugart replace</code> for a recut). It writes the plate and manifest entry into your upstream checkout, uncommitted.</p></div>`}
+    : `<div class="card"><h3>Not filed yet</h3><p>The agent files the reviewed cut with <code>artkit import</code> (or <code>artkit replace</code> for a recut). It writes the plate and manifest entry into your upstream checkout, uncommitted.</p></div>`}
     </div><div>${b.plate ? `<div class="card"><h3><span class="pill ok">Filed</span></h3><p class="hint">${esc(b.plate)}</p></div>` : ""}${feedbackCard(b, "upstream")}</div></div>`;
   wireFeedback(b, "upstream");
 }
@@ -1049,15 +1049,15 @@ async function renderBatch(id) {
 
 async function renderFeedback() {
   const notes = await get("/api/feedback");
-  $("#main").innerHTML = `<div class="title"><h1>Open notes</h1><div class="meta">Waiting for the agent. It lists them with <code>fugart feedback</code> and resolves each with what it changed.</div></div>
+  $("#main").innerHTML = `<div class="title"><h1>Open notes</h1><div class="meta">Waiting for the agent. It lists them with <code>artkit feedback</code> and resolves each with what it changed.</div></div>
     <div style="margin-top:22px;max-width:760px">${notes.map((n) => `<div class="card">
       <h3><a href="#bird/${encodeURIComponent(n.species)}/${n.gate}">${esc(n.species)}</a> · ${esc(n.gate)}</h3>
       <p>${esc(n.notes)}</p><p class="hint">${esc(n.by)} · ${esc(n.at.slice(0, 16).replace("T", " "))} · <code>${esc(n.id)}</code></p></div>`).join("") || `<p class="hint">Nothing open.</p>`}</div>`;
 }
 
 // --- start ------------------------------------------------------------------------------
-$("#who").value = store.get("fugart.reviewer", "");
-$("#who").addEventListener("change", () => store.set("fugart.reviewer", $("#who").value.trim()));
+$("#who").value = store.get("artkit.reviewer", store.get("fugart.reviewer", ""));
+$("#who").addEventListener("change", () => store.set("artkit.reviewer", $("#who").value.trim()));
 $("#who").addEventListener("input", () => { for (const el of document.querySelectorAll(".signas")) el.textContent = signedAs(); });
 refresh().catch((e) => toast(e.message, true));
 </script>

@@ -17,17 +17,17 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 | Rule | Enforced by |
 | --- | --- |
 | 1. Keep the whole vignette | `qa.py` *lost*; full-size scan/cut flip in the review page |
-| 2. Box holds the whole printed image | `qa.py` *box*; the operator accepts every box on the Crop step of `fugart ui` before cutting; `cutout` and `replace` refuse any other |
+| 2. Box holds the whole printed image | `qa.py` *box*; the operator accepts every box on the Crop step of `artkit ui` before cutting; `cutout` and `replace` refuse any other |
 | 3. Never trace from a painted scene | Plate choice (rule 7); `vignette.py` has no trace mode |
 | 4. Retone the page, don't threshold | `vignette.py` is the only cutter; `qa.py` *lost* (pale wash) |
 | 5. Hold colour to the scan | `tone.py`; `qa.py` *colour* (ratio <= 1.08) |
-| 6. Look where damage hides | Agent's full-size close-ups before showing; the operator's review page (`fugart ui`) |
+| 6. Look where damage hides | Agent's full-size close-ups before showing; the operator's review page (`artkit ui`) |
 | 7. Choose plates that cut well | Source research report; the operator approves the plate gallery |
 | 8. Say what was retouched | `qa.py` writes `disclosure.md`, copied into the PR body |
 | 9. Page-tone every pocket | `vignette.py` fills all pockets; `qa.py` *pockets* |
 | 10. No floating parts, straight cuts, sharp corners | `qa.py` *floating* and *lost* (a stub at a drop edge fails); review page |
 | 11. Box the bird short of long tips | Upstream `bird_box.py`; checked at the operator's final sign-off |
-| 12. At most five birds per PR | `fugart batch create` (one to five birds); PR prep |
+| 12. At most five birds per PR | `artkit batch create` (one to five birds); PR prep |
 | 13. Painted over is lost too | `qa.py` *erased* and `erased.jpg` |
 | 14. Weak tone touching ink is drawing | `vignette.py` `reach`; `qa.py` *erased* foxing split |
 | 15. Pale washes inside a body are not paper | `protect` by hand; `qa.py` *erased* |
@@ -299,7 +299,7 @@ cut of a Curtis banksia (#22), and the rules above still apply.
 
 ## How to recut with vignette.py
 
-`fugart crop start <species> <folder>` starts a candidate from the accepted crop: its
+`artkit crop start <species> <folder>` starts a candidate from the accepted crop: its
 `spec.json`, its `crop.png` and a `params.json` with the accepted seed.
 
 A candidate is a folder holding `crop.png` (from `plate.py crop`), `spec.json` (the approved
@@ -311,7 +311,7 @@ tools/recut.sh /path/to/fugleramme work/experiments/<topic>/<species>/v001
 
 That runs `vignette.py` (writes `cut.png`, `check.jpg`, `debug-mask.png`, `debug-spec.png`,
 `cut-stats.json`), upstream's `finish.py` (writes `final-finish.png`), `tone.py` (writes
-`final.png`, `tone.json`) and `qa.py`. Then `fugart replace <species> --candidate <folder>
+`final.png`, `tone.json`) and `qa.py`. Then `artkit replace <species> --candidate <folder>
 --notes "..."` files it as a new immutable revision, re-running the crop natively when the
 box changed, and the bird needs a fresh review and sign-off.
 
@@ -323,7 +323,7 @@ While trying `tailoff` values, `tools/recut.sh <upstream> <folder> --fast` skips
 part: `vignette.py --cache` keeps the background field in `.vignette-bg-cache.npz` and
 reuses it while the crop, the script and every parameter the field is made from (`zone`,
 `protect`, `round`, `drop`, `balance`, `sigma`, `tol`, `wash_fade`) are unchanged, so the cut is the
-same as a full run's. `cut-stats.json` then says `"cached_bg": true` and `fugart replace`
+same as a full run's. `cut-stats.json` then says `"cached_bg": true` and `artkit replace`
 refuses the candidate. Before filing, run `recut.sh` once more without `--fast`: that cuts
 in full and removes the cache file.
 
@@ -392,14 +392,14 @@ overlapping corridors, and a `drop` whose edge runs through ink, which is a stra
 never fails the cut. Look at each one in `edge-crops.png`, then fix the polygon or leave it
 knowing why.
 
-Keep each candidate's `params.json` with its cut: `fugart replace` files the recipe with the
+Keep each candidate's `params.json` with its cut: `artkit replace` files the recipe with the
 revision, so the next plate can start from one that worked. That includes every `.py` and
 `.md` file at the top of the candidate folder, so a step done outside `recut.sh` belongs
 there as a script, and what you tried in `NOTES.md`.
 
-### Cutting outside fugart
+### Cutting outside artkit
 
-`tools/recut.sh` also works on a candidate made by hand, such as a perch, which `fugart`
+`tools/recut.sh` also works on a candidate made by hand, such as a perch, which `artkit`
 does not track (#22). Make the folder yourself:
 
 - `crop.png`, at most 2400 px on its long side. `vignette.py` refuses anything bigger: a
@@ -408,7 +408,7 @@ does not track (#22). Make the folder yourself:
   `python -c "from PIL import Image; i = Image.open('big.png'); i.thumbnail((2400, 2400), Image.Resampling.LANCZOS); i.save('crop.png')"`.
 - `params.json`, with at least `seeds` and `balance`.
 
-Without a fugart workspace there is no `.fugart/upstream-env`. Point `RECUT_PYTHON` at a
+Without an artkit workspace there is no `.fugart/upstream-env`. Point `RECUT_PYTHON` at a
 Python with numpy and Pillow, such as upstream's own environment after `uv sync` there:
 
 ```bash
@@ -416,4 +416,4 @@ RECUT_PYTHON=/path/to/fugleramme/.venv/bin/python tools/recut.sh /path/to/fugler
 ```
 
 The same rules and checks apply. Only the record is missing: no source approval, accepted
-crop or review in `fugart`, so write down the source and licence yourself.
+crop or review in `artkit`, so write down the source and licence yourself.

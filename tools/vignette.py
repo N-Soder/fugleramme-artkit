@@ -7,7 +7,7 @@ check.jpg and debug images. finish.py then makes final.png as usual.
 `--cache` is for trying `tailoff` values quickly: it keeps the background field (step 1) in
 <dir>/.vignette-bg-cache.npz and reuses it while the crop, this script and every parameter
 the field depends on are unchanged. cut-stats.json then says `"cached_bg": true`, and
-`fugart replace` refuses that candidate: the cut that is filed comes from a run without
+`artkit replace` refuses that candidate: the cut that is filed comes from a run without
 `--cache`, which also removes the cache file.
 
 Why not plate.py's paper flood: it decides paper by one brightness threshold, so pale
@@ -447,8 +447,8 @@ def check_size(crop_path):
     if max(w, h) > WORK:
         sys.exit(
             f"crop.png is {w}x{h}; vignette.py works on a crop at most {WORK} px on its long "
-            "side, as `fugart crop start` and plate.py make it. Shrink it first and draw "
-            "seeds and polygons on the shrunk crop (CUTTING.md, 'Cutting outside fugart')."
+            "side, as `artkit crop start` and plate.py make it. Shrink it first and draw "
+            "seeds and polygons on the shrunk crop (CUTTING.md, 'Cutting outside artkit')."
         )
 
 

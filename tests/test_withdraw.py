@@ -13,8 +13,8 @@ from test_review import boxed
 from test_revisions import candidate, replace
 from test_source_revision import revise
 
-from fugart import boxing, imports, review, store, ui, withdraw
-from fugart import cutout as cuts
+from artkit import boxing, imports, review, store, ui, withdraw
+from artkit import cutout as cuts
 
 assert imported and reviewable and boxed and candidate
 

@@ -19,7 +19,7 @@ WORK = 2400  # plate.py's longest working-crop side (CUTTING.md)
 SMALLEST = 20  # scan px: less is a stray click, not a box
 PAPER_MIN = 232  # where a spec starts when nothing says otherwise
 PHASES = ("downloaded", "cut", "needs-review", "imported", "boxed", "approved")
-ASK = "accept the crop on the Crop step of fugart ui"
+ASK = "accept the crop on the Crop step of artkit ui"
 
 
 def scale(box: list) -> float:
@@ -177,7 +177,7 @@ def propose(
 
 def accept(workspace: Path, identifier: str, seen: dict, reviewer: str) -> dict:
     """A person's decision on the crop the page showed them, and on nothing else: `seen` names
-    the scan, the proposal and the acceptance that were on screen. Only fugart ui calls this."""
+    the scan, the proposal and the acceptance that were on screen. Only artkit ui calls this."""
     if not reviewer.strip():
         raise ValueError("enter your name (Reviewer, top right) before accepting a crop")
     with store.mutation_lock(workspace), store.connect(workspace) as db:

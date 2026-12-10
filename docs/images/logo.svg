@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="350" height="72" viewBox="0 0 350 72" role="img" aria-label="fugart: missing plates for Fugleramme">
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="72" viewBox="0 0 350 72" role="img" aria-label="artkit: missing plates for Fugleramme">
 <style>
 .fa{--paper:#f0ece5;--sheet:#faf8f4;--ink:#26221d;--ink2:#5c554b;--ink3:#8d857a;--rule:#ddd6ca;--ochre:#9a6b12;--ochrebg:#f3e7c8;--moss:#4f6b3c;--mossbg:#e3ead9}
 @media (prefers-color-scheme:dark){.fa{--paper:#1d1b18;--sheet:#26231f;--ink:#ece6dc;--ink2:#b9b1a4;--ink3:#8a8378;--rule:#3a362f;--ochre:#d9ad57;--ochrebg:#3a3020;--moss:#9cbc83;--mossbg:#2b3424}}
@@ -6,6 +6,6 @@
 .t{font:italic 17px "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;fill:var(--ink3)}
 </style>
 <g class="fa">
-<text class="w" x="2" y="46" textLength="116">fugart</text>
+<text class="w" x="2" y="46" textLength="116">artkit</text>
 <text class="t" x="128" y="45" textLength="212">missing plates for Fugleramme</text>
 </g></svg>

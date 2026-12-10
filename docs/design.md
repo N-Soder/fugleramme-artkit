@@ -26,7 +26,7 @@ replacing them:
 | `tools/platereview/` and `.claude/skills/plate-review/SKILL.md` | Already supplies deterministic spec-based cutting, finishing and scan/render comparison. Scratch paths may live outside the checkout. Browser verdicts are local storage, not durable workflow approvals. |
 | `tests/test_artwork_names.py`, `tests/test_artwork_duplicates.py` | Enforces canonical filenames, body mass, attribution, bidirectional manifest/file consistency, boxes, matching trimmed dimensions, minimum 600 px long side and duplicate-image detection. |
 | `tools/preview_plates.py`, `.github/workflows/artwork-preview.yml` | Already renders `web.png` and dithered `panel.png`, including previews on artwork PRs. Producing this panel preview is artwork QA, not hardware work. |
-| `docs/assets/species.js` | A country is a GBIF occurrence filter, not a BirdNET country list. Default excludes species with fewer than 25 observations per name facet in the current ten-year interval. `fugart checklist build` copies this query. |
+| `docs/assets/species.js` | A country is a GBIF occurrence filter, not a BirdNET country list. Default excludes species with fewer than 25 observations per name facet in the current ten-year interval. `artkit checklist build` copies this query. |
 
 Some upstream prose is stale: contribution text still mentions exact frozen
 label filenames, and the plate-review skill describes an old resize defect.
@@ -41,16 +41,16 @@ development. POSIX file locking targets macOS/Linux. Argparse avoids a CLI depen
 for this small fixed command set. No web application, taxonomy service, scraping
 framework, plugin system, job queue or ORM.
 
-- `src/fugart/cli.py`: CLI parsing, readable output and JSON output.
-- `src/fugart/store.py`: SQLite transactions and workflow operations.
-- `src/fugart/upstream.py`: a small checkout adapter calling native helpers/tools.
-- `src/fugart/sources.py`: immutable evidence and explicit human source reviews.
-- `src/fugart/fetch.py`: approved scan acquisition and its recovery journal.
-- `src/fugart/crops.py`: proposed and accepted crops, and the gate cutting checks.
-- `src/fugart/cutout.py`: cut revisions, native-command logs and dry-run previews.
+- `src/artkit/cli.py`: CLI parsing, readable output and JSON output.
+- `src/artkit/store.py`: SQLite transactions and workflow operations.
+- `src/artkit/upstream.py`: a small checkout adapter calling native helpers/tools.
+- `src/artkit/sources.py`: immutable evidence and explicit human source reviews.
+- `src/artkit/fetch.py`: approved scan acquisition and its recovery journal.
+- `src/artkit/crops.py`: proposed and accepted crops, and the gate cutting checks.
+- `src/artkit/cutout.py`: cut revisions, native-command logs and dry-run previews.
 - `tests/`: offline state and CLI tests, plus an explicit real-checkout smoke test.
-- `src/fugart/checklist.py`: dated GBIF checklists for any country.
-- `src/fugart/ui.py`, `ui.html`: the local review app.
+- `src/artkit/checklist.py`: dated GBIF checklists for any country.
+- `src/artkit/ui.py`, `ui.html`: the local review app.
 - `tools/`: the vignette cutter, colour hold and pre-flight QA (see `CUTTING.md`).
 - `examples/`: a sample checklist.
 - `.fugart/state.sqlite3`: local config, inventory snapshots and durable state.
@@ -161,7 +161,7 @@ of a PR URL and revision; `pr prepare` will neither push nor open a PR.
 ## Failure and recovery
 
 Schema 2 adds sources, source reviews, downloads and a fetch journal. Existing
-schema-1 workspaces remain readable; `fugart migrate` makes a SQLite backup before
+schema-1 workspaces remain readable; `artkit migrate` makes a SQLite backup before
 the additive transactional migration. Fresh workspaces initialize schema 2.
 All workspace mutations hold a nonblocking POSIX lock; reads remain available
 during acquisition. Source JSON records include local original metadata
@@ -191,7 +191,7 @@ Repeat inventory uses content fingerprints, retains the input snapshot in SQLite
 and never resets progressed species. Invalid/unknown checklist names fail before
 any write. Read commands do not create missing state.
 
-Schema 3 adds `artifacts`; `fugart migrate` backs up and upgrades schema 1 or 2.
+Schema 3 adds `artifacts`; `artkit migrate` backs up and upgrades schema 1 or 2.
 `cutout` needs the approved, checksum-verified scan and a spec whose `scan` is
 that file's absolute path. Each run takes the next `work/cuts/<key>/rNNN/`
 folder; a number is never reused, including after a failed or interrupted run.
@@ -202,7 +202,7 @@ the preview and `needs-review`. A failed step records an event and keeps the
 log, the earlier revisions and the phase reached so far. A native command that
 changes the checkout's Git status stops the run. No quality verdict is recorded.
 
-Schema 4 adds `operations`; `fugart migrate` backs up and upgrades any earlier
+Schema 4 adds `operations`; `artkit migrate` backs up and upgrades any earlier
 schema. `import` needs an unblocked bird at `needs-review`, its current cut
 revision intact and made from the approved source revision, a checkout whose
 uncommitted contents match `HEAD` plus completed import/box journals,
@@ -284,7 +284,7 @@ coordinates, and the method is explicit in the fresh review fingerprint. After a
 export there are no crop coordinates to project through: the old box is carried over
 unchanged, recorded as a placeholder to check or redraw.
 
-Every box journal records `box_origin`: `human` (upstream's editor or `fugart ui`) or
+Every box journal records `box_origin`: `human` (upstream's editor or `artkit ui`) or
 `agent` (`--propose`). A replacement carries it through. Nothing reads origin out of the
 `box_method` text; an older reprojected box, whose label does not say, is `unknown` and the
 review page asks for it to be checked.

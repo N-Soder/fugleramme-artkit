@@ -7,9 +7,9 @@ Welcome Swallow (`Hirundo neoxena`) from a real batch; any bird in your inventor
 ## Build a checklist
 
 ```bash
-uv run fugart checklist build --country NZ
-uv run fugart checklist build --country AU --gadm AUS.11_1 --years 2017,2026
-uv run fugart inventory --checklist work/checklists/nz-2026-10-30.json
+uv run artkit checklist build --country NZ
+uv run artkit checklist build --country AU --gadm AUS.11_1 --years 2017,2026
+uv run artkit inventory --checklist work/checklists/nz-2026-10-30.json
 ```
 
 `checklist build` asks GBIF the same question as upstream's
@@ -53,7 +53,7 @@ a sample of the format.
   install upstream dependencies or invoke artwork mutation tools.
 - All workspace mutations share a nonblocking lock; a competing operation fails
   clearly. Read commands still work while a scan is being fetched.
-- State from an older version needs `uv run fugart migrate`. It retains a
+- State from an older version needs `uv run artkit migrate`. It retains a
   SQLite backup under `.fugart/backups/` before the additive migration to
   schema 4. Fresh workspaces start on schema 4. Unknown versions fail without
   resetting anything.
@@ -61,7 +61,7 @@ a sample of the format.
 ## Review in the browser
 
 ```bash
-uv run fugart ui            # http://127.0.0.1:8090/
+uv run artkit ui            # http://127.0.0.1:8090/
 ```
 
 One page per bird, with a step for each gate: source, scan, crop, cut, upstream, bird box,
@@ -78,18 +78,18 @@ width, with its long fields (licence evidence, taxonomy, notes) below the short 
 Approvals call the same functions as the CLI, with your name and an explicit tick standing
 in for the `--confirm` flags. The name comes from the Reviewer field at the top right and is
 required. Notes are optional on the page: left blank, the approval records what the tick
-attests ("Approved in fugart ui: reviewed plate, species and licence evidence" for a source,
-"Approved in fugart ui: reviewed comparison and web/panel previews" for the final review).
+attests ("Approved in artkit ui: reviewed plate, species and licence evidence" for a source,
+"Approved in artkit ui: reviewed comparison and web/panel previews" for the final review).
 The CLI still requires `--notes`. "Send back with this note" queues the note in
 `work/feedback.jsonl`. An
-agent lists the queue with `fugart feedback` and closes each note with
-`fugart feedback --resolve ID --notes "what changed" --by NAME`. Nothing is posted upstream
+agent lists the queue with `artkit feedback` and closes each note with
+`artkit feedback --resolve ID --notes "what changed" --by NAME`. Nothing is posted upstream
 from the page.
 
 On the final step, pointing at the plate prints that spot as `x, y` under the viewer, in
 pixels of the review's layers. A note left on that step that quotes such a point ("notch at
 412, 388") is stored with the same spot in the pixels of the cut's `crop.png`, which is
-what `params.json` is written in. `fugart feedback` prints it under the note, and `--json`
+what `params.json` is written in. `artkit feedback` prints it under the note, and `--json`
 has it as `mapped_coords`, with `review` and `cut_revision` naming the review build and
 the cut revision the numbers belong to:
 
@@ -117,9 +117,9 @@ which lists what each bird stands at. A refused approval stays where it is.
 An agent can leave one line on a bird's current cut, the single biggest thing to notice:
 
 ```bash
-uv run fugart note 'Welcome Swallow' --text 'Left tail streamer is faint in the scan' --by NAME
-uv run fugart note 'Welcome Swallow'            # print it
-uv run fugart note 'Welcome Swallow' --clear    # remove it
+uv run artkit note 'Welcome Swallow' --text 'Left tail streamer is faint in the scan' --by NAME
+uv run artkit note 'Welcome Swallow'            # print it
+uv run artkit note 'Welcome Swallow' --clear    # remove it
 ```
 
 It shows as "Agent note" above the decision on the cut and final steps. It is one line of at
@@ -135,7 +135,7 @@ with the token embedded in the page it served.
 ## Box an imported bird
 
 ```bash
-uv run fugart box 'Hirundo neoxena' --port 8081
+uv run artkit box 'Hirundo neoxena' --port 8081
 # then open http://127.0.0.1:8081/ in a browser
 ```
 
@@ -162,9 +162,9 @@ Research stays under `work/research/`; the CLI records your findings rather than
 scraping or guessing taxonomy. Recording a candidate does not approve it.
 
 ```bash
-uv run fugart source record 'Hirundo neoxena' \
+uv run artkit source record 'Hirundo neoxena' \
   --file work/research/hirundo-neoxena-source.json
-uv run fugart source show 'Hirundo neoxena'
+uv run artkit source show 'Hirundo neoxena'
 ```
 
 A source input is JSON with these required fields. The example is a real Gould plate
@@ -205,10 +205,10 @@ name and returns the immutable revision and evidence fingerprint.
 After a human has reviewed the exact plate, species mapping and licence:
 
 ```bash
-uv run fugart source approve 'Hirundo neoxena' --revision 1 \
+uv run artkit source approve 'Hirundo neoxena' --revision 1 \
   --reviewer NAME --notes 'Reviewed plate, species and licence evidence' \
   --confirm-source-species-licence
-uv run fugart fetch 'Hirundo neoxena'
+uv run artkit fetch 'Hirundo neoxena'
 ```
 
 The confirmation flag records a human decision; the tool cannot verify that
@@ -224,17 +224,17 @@ and another scan of the plate is better. The new revision returns the bird to
 `researching`, and a `cuts-superseded` event names the cut revisions made from the
 old source. Those cuts, the old source, its approval and its scan all stay on disk and
 in history, unchanged. Approve the new revision, `fetch` its scan and `cutout` again.
-Until then `fugart show` marks the latest cut `superseded`, `fugart ui` shows no
+Until then `artkit show` marks the latest cut `superseded`, `artkit ui` shows no
 current cut, and `import`, `revalidate`, `box`, `replace` and `review build` refuse it.
 The bird must be unblocked. Once a plate is in the checkout (`imported`, `boxed` or
 later), or while an import, box, replacement or withdrawal journal is pending, `source
-record` refuses: a new source would leave that plate stale. `fugart withdraw` (see
+record` refuses: a new source would leave that plate stale. `artkit withdraw` (see
 [Withdraw an import](#withdraw-an-import)) takes the plate back out and returns the bird
 to `needs-review`, where a new source can be recorded.
 
 Fetch allows an explicit list of scan providers (Internet Archive, Wikimedia image
 storage, Project Gutenberg, the Biodiversity Heritage Library and the University of
-Kansas digital library; see `SCAN_HOSTS` in `src/fugart/sources.py`), checks every redirect, uses 30-second network
+Kansas digital library; see `SCAN_HOSTS` in `src/artkit/sources.py`), checks every redirect, uses 30-second network
 timeouts, caps acquisition at 128 MiB and checks elapsed time against 120 seconds.
 It fully decodes JPEG/PNG/WebP/TIFF with Pillow's image-bomb protection and requires
 a 600 px longest side. Original bytes stay unchanged under `work/scans/<sha256>`
@@ -245,9 +245,9 @@ resumes without HTTP. Complete corrupt/missing files fail rather than silently
 replacing evidence. Checks run on every retry; no destructive force option exists.
 
 ```bash
-uv run fugart block 'Chenonetta jubata' --reason taxonomy-ambiguity \
+uv run artkit block 'Chenonetta jubata' --reason taxonomy-ambiguity \
   --notes 'Explain the unresolved mapping and references'
-uv run fugart unblock 'Chenonetta jubata' --notes 'Explain the reviewed resolution'
+uv run artkit unblock 'Chenonetta jubata' --notes 'Explain the reviewed resolution'
 ```
 
 Other block reasons are `source-unavailable`, `licensing-uncertainty` and
@@ -257,14 +257,14 @@ unblocking records a resolution without granting approval.
 ## Accept the crop
 
 ```bash
-uv run fugart crop propose 'Hirundo neoxena' --box 450 2450 2050 3750 --seed 700 420 \
+uv run artkit crop propose 'Hirundo neoxena' --box 450 2450 2050 3750 --seed 700 420 \
   --notes 'Both birds and the whole branch; stops short of the caption'
-uv run fugart crop show 'Hirundo neoxena'
+uv run artkit crop show 'Hirundo neoxena'
 ```
 
 An agent proposes the crop: the box in scan pixels, the seed in working-crop pixels (the
 crop shrunk to 2400 px on its long side), and `--rotate` for a scan bound sideways, whose box
-is then in the upright scan's pixels. The Crop step of `fugart ui` shows the whole scan with the
+is then in the upright scan's pixels. The Crop step of `artkit ui` shows the whole scan with the
 box and the seed to drag, the crop it gives and a 1:1 loupe. A person accepts there, under their
 name; no command accepts a crop. The page then opens the next bird of the batch waiting for one.
 
@@ -280,7 +280,7 @@ the accepted crop is not the one the current cut was made from, the final review
 or approved, and an earlier approval does not count, until the bird is recut.
 
 ```bash
-uv run fugart crop start 'Hirundo neoxena' work/experiments/swallow/v001
+uv run artkit crop start 'Hirundo neoxena' work/experiments/swallow/v001
 ```
 
 This writes a candidate's `spec.json`, native `crop.png` and, if there is none, a `params.json`
@@ -293,7 +293,7 @@ Cutting, finishing and encoding are upstream's: `tools/platereview/plate.py`,
 `finish.py` and `tools/add_bird.py --dry-run`. This CLI only checks the inputs,
 runs them and records what they wrote. Write a spec as upstream's
 `tools/platereview/README.md` describes, with `scan` set to the absolute path
-of the bird's downloaded scan (`fugart source show` prints its path under the workspace)
+of the bird's downloaded scan (`artkit source show` prints its path under the workspace)
 and the accepted `box` and `rotate`. Without `--spec`, `cutout` makes the spec from the accepted
 crop and seed with `paper_min` 232:
 
@@ -307,9 +307,9 @@ crop and seed with `paper_min` 232:
 ```
 
 ```bash
-uv run fugart cutout 'Hirundo neoxena' --spec work/specs/hirundo-neoxena.json \
+uv run artkit cutout 'Hirundo neoxena' --spec work/specs/hirundo-neoxena.json \
   --notes 'What was kept, dropped and corrected'
-uv run fugart show 'Hirundo neoxena'
+uv run artkit show 'Hirundo neoxena'
 ```
 
 Each run writes a new `work/cuts/<key>/rNNN/` holding `spec.json`, the native
@@ -328,8 +328,8 @@ clockwise) in the spec. The cut then runs on a lossless upright `scan.png` writt
 into the revision folder, and `box` and every other coordinate are in that copy's
 pixels. The approved scan itself is never rewritten.
 
-To file the first vignette cut, run `fugart crop start SPECIES FOLDER`, edit the recipe and
-run `tools/recut.sh UPSTREAM FOLDER`. Then run `fugart cutout SPECIES --candidate FOLDER`.
+To file the first vignette cut, run `artkit crop start SPECIES FOLDER`, edit the recipe and
+run `tools/recut.sh UPSTREAM FOLDER`. Then run `artkit cutout SPECIES --candidate FOLDER`.
 It reproduces the accepted crop from the approved scan, requires a full run and passing
 QA, and keeps the recipe, disclosure and QA evidence with the immutable cut revision.
 
@@ -341,15 +341,15 @@ A cut-out edited by hand is accepted with notes; it skips `plate.py`/`finish.py`
 and goes straight to the native dry run:
 
 ```bash
-uv run fugart cutout 'Hirundo neoxena' --manual ~/Desktop/swallow.png \
+uv run artkit cutout 'Hirundo neoxena' --manual ~/Desktop/swallow.png \
   --notes 'Cut in Krita from the approved scan; halo added per adding-artwork.md'
 ```
 
 ## Import a reviewed cut
 
 ```bash
-uv run fugart import 'Hirundo neoxena'
-uv run fugart show 'Hirundo neoxena'
+uv run artkit import 'Hirundo neoxena'
+uv run artkit show 'Hirundo neoxena'
 ```
 
 Import writes the plate and manifest into the Fugleramme checkout; boxing also
@@ -400,17 +400,17 @@ Green Warbler plate:
 ```
 
 ```bash
-uv run fugart batch shared plate-split --plan work/plate-split.json
+uv run artkit batch shared plate-split --plan work/plate-split.json
 ```
 
-Record and approve the source, fetch the scan, accept the crop in `fugart ui` and file a cut
+Record and approve the source, fetch the scan, accept the crop in `artkit ui` and file a cut
 for every `add` and `replace`. Each cut needs comparison files from its accepted crop.
 The `drop` action identifies an existing variant and needs no new scan or cut.
 
 ```bash
-uv run fugart batch prepare plate-split
-uv run fugart batch show plate-split --operation 12
-uv run fugart batch apply plate-split --operation 12
+uv run artkit batch prepare plate-split
+uv run artkit batch show plate-split --operation 12
+uv run artkit batch apply plate-split --operation 12
 ```
 
 `prepare` encodes the new cuts with upstream's tools and writes the preview to the workspace.
@@ -437,7 +437,7 @@ A bird that already has a plate can get another one, such as the other sex, a di
 plumage or another artist's plate:
 
 ```bash
-uv run fugart variant "Common Blackbird"
+uv run artkit variant "Common Blackbird"
 ```
 
 This creates a shared batch, `turdus-merula-variant` (`--batch` names another), with one
@@ -458,8 +458,8 @@ and part (`banksia-branch`, `oak-shoot`) and tags it with the region the plant i
 one of the keys of `PERCH_REGIONS` in upstream's `src/fugleramme/names.py`:
 
 ```bash
-uv run fugart migrate   # once: perches need schema 5
-uv run fugart perch banksia-branch --plant "Banksia ericifolia" --region oceania
+uv run artkit migrate   # once: perches need schema 5
+uv run artkit perch banksia-branch --plant "Banksia ericifolia" --region oceania
 ```
 
 This creates a shared batch, `banksia-branch-perch` (`--batch` names another), adding
@@ -474,7 +474,7 @@ page's paper through `add_bird.py`'s own `prepare` and `preview`; `add_bird.py` 
 birds only. `batch prepare` and `batch apply` write the plate and its manifest entry, with
 `source`, `url` and `region`.
 
-A perch has no box: `fugart box` refuses it and `fugart ui` passes over that step. `review
+A perch has no box: `artkit box` refuses it and `artkit ui` passes over that step. `review
 build` shows it as the frame would, alone on an empty page for the web and the panel, drawn
 by upstream's `draw_perch`, and the final approval is as for a bird.
 
@@ -494,7 +494,7 @@ by upstream's `draw_perch`, and the final approval is as for a bird.
 }
 ```
 
-`fugart checklist build` writes this format for you. `region` is optional and only
+`artkit checklist build` writes this format for you. `region` is optional and only
 labels the review page. `complete` means complete for the declared scope; a truncated source response
 must not use it. Names must be detectable birds recognized by native helpers.
 `records` is optional, defaults to zero and must be a nonnegative integer.
@@ -506,7 +506,7 @@ Plate/licence provenance uses the separate source records described above.
 
 ```bash
 uv run pytest -q
-FUGART_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
+ARTKIT_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
 uv run ruff check
 uv run ruff format --check
 uv build
@@ -527,8 +527,8 @@ each step, manual exports, retained warnings and an untouched checkout.
 After boxing, build fresh native comparison and web/panel previews:
 
 ```bash
-uv run fugart review build 'Welcome Swallow'
-uv run fugart review show 'Welcome Swallow' --json
+uv run artkit review build 'Welcome Swallow'
+uv run artkit review show 'Welcome Swallow' --json
 ```
 
 The build returns an operation id and a unique folder under `work/review/`.
@@ -538,7 +538,7 @@ Native browser Pass marks are feedback only. After explicitly reviewing those
 exact files, record the human gate (replace the example id with the build id):
 
 ```bash
-uv run fugart review approve 'Welcome Swallow' --review 4 --reviewer NAME \
+uv run artkit review approve 'Welcome Swallow' --review 4 --reviewer NAME \
   --notes 'Reviewed comparison and web/panel previews; clean.' --confirm-quality
 ```
 
@@ -554,7 +554,7 @@ review evidence, rather than trusting the stored phase alone.
 Failed or interrupted builds never count as review evidence. Run build again to
 create a fresh operation/folder; retained failed folders are not overwritten.
 Manual cuts currently need matching crop/cut comparison evidence before final
-review; native spec cuts have both. `fugart replace` with a candidate cut from the approved
+review; native spec cuts have both. `artkit replace` with a candidate cut from the approved
 scan supplies it (see below).
 
 ## Revising and revalidating existing work
@@ -563,8 +563,8 @@ If the checkout moved since a cut's dry run, validate the unchanged current cut
 with the current native tools before importing it:
 
 ```bash
-uv run fugart revalidate 'Black Swan'
-uv run fugart import 'Black Swan'
+uv run artkit revalidate 'Black Swan'
+uv run artkit import 'Black Swan'
 ```
 
 Revalidation records a new operation with the current HEAD, source fingerprint,
@@ -575,7 +575,7 @@ For an already boxed bird, replace the existing asset explicitly rather than
 rerunning the importer (which would create a numbered variant):
 
 ```bash
-uv run fugart replace 'Welcome Swallow' \
+uv run artkit replace 'Welcome Swallow' \
   --candidate work/experiments/swallow-compact-pair/v005 \
   --notes 'Compact pair/nest selected; perch contour restored from original plate.'
 ```
@@ -597,7 +597,7 @@ with, so the candidate's `spec.json` is required: it names the approved scan and
 `plate.py` must crop that to the candidate's `crop.png`. A manual export is in no crop's
 coordinates, so its bird box cannot be projected. The old box is carried over unchanged as
 a placeholder, and the cut's log, the journal's box method and the review say so. Check it
-on the box step of `fugart ui`, or redraw it with `fugart box`, before the final review.
+on the box step of `artkit ui`, or redraw it with `artkit box`, before the final review.
 
 The recipe is filed with the cut: `params.json`, the reports `recut.sh` leaves, and every
 `.py` and `.md` file at the top of the candidate folder (`NOTES.md`, any extra script).
@@ -609,7 +609,7 @@ nothing and says so under `unchanged`.
 An agent may propose a box for an imported plate for the human to inspect:
 
 ```bash
-uv run fugart box 'Black Swan' --propose 0.035 0.015 0.945 0.79 \
+uv run artkit box 'Black Swan' --propose 0.035 0.015 0.945 0.79 \
   --notes 'Primary swan including bill and tail; excludes water reflection.'
 ```
 
@@ -623,7 +623,7 @@ To take a bird's provisional import back out of the checkout, for example to swi
 different plate after it was imported, boxed, replaced or reviewed:
 
 ```bash
-uv run fugart withdraw 'Silver Gull' \
+uv run artkit withdraw 'Silver Gull' \
   --notes 'Switching to the Gould plate to match the rest of the batch.'
 ```
 
@@ -646,7 +646,7 @@ created, absent at `HEAD`, is removed again once empty. Nothing is committed.
 The bird returns to `needs-review` with an `import-withdrawn` event carrying the notes.
 Cut revisions stay; the current cut can be imported again (a replacement cut after
 `revalidate`), or a new source can be recorded. The old import, box, replace, review and
-approval records stay as history; `fugart show` and `fugart ui` no longer show them as the
+approval records stay as history; `artkit show` and `artkit ui` no longer show them as the
 bird's current import, box or review.
 
 While a withdrawal is pending, nothing else writes to the checkout. If it was interrupted,

@@ -11,7 +11,7 @@ from test_imports import PLATE, bring_in, reviewable
 from test_review import boxed
 from test_sources import approve, record
 
-from fugart import boxing, crops, cutout, fetch, imports, review, revisions, store
+from artkit import boxing, crops, cutout, fetch, imports, review, revisions, store
 
 assert imported and reviewable and boxed
 

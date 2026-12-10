@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 from test_sources import approve, record
 
-from fugart import fetch, sources, store
+from artkit import fetch, sources, store
 
 
 class Response(io.BytesIO):

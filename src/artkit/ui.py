@@ -1,10 +1,10 @@
-"""fugart ui: a local page that walks each bird through its gates and records your decisions.
+"""artkit ui: a local page that walks each bird through its gates and records your decisions.
 
 Every action calls the same function as the CLI command it stands for, so the UI adds no
 second path round the checks. Approvals made here are human decisions, recorded under the
 reviewer name typed in the page. "Needs work" notes go to `work/feedback.jsonl`, which
-`fugart feedback` lists for whoever (or whichever agent) picks the work up.
-One-line agent notes on a cut go the other way, through `work/notes.jsonl` (`fugart note`).
+`artkit feedback` lists for whoever (or whichever agent) picks the work up.
+One-line agent notes on a cut go the other way, through `work/notes.jsonl` (`artkit note`).
 
 The server binds to 127.0.0.1 only, refuses other Host headers (DNS rebinding), and every
 POST must carry the per-launch token embedded in the page.
@@ -68,8 +68,8 @@ NOTE_LIMIT = 120
 # What an approval click attests, recorded as its notes when the reviewer leaves them blank.
 # The CLI still asks for --notes; only the page fills these in.
 APPROVAL_NOTES = {
-    "source": "Approved in fugart ui: reviewed plate, species and licence evidence",
-    "review": "Approved in fugart ui: reviewed comparison and web/panel previews",
+    "source": "Approved in artkit ui: reviewed plate, species and licence evidence",
+    "review": "Approved in artkit ui: reviewed comparison and web/panel previews",
 }
 
 
@@ -571,7 +571,7 @@ def full_scan(workspace: Path, identifier: str, turn: int) -> Path:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "fugart-ui"
+    server_version = "artkit-ui"
     workspace: Path
     root: Path
     token: str
@@ -651,7 +651,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def act(workspace: Path, path: str, data: dict):
-    """One POST, one fugart function. Approvals need the reviewer's name, as on the CLI, and
+    """One POST, one artkit function. Approvals need the reviewer's name, as on the CLI, and
     the page asks for an explicit tick where the CLI asks for a --confirm flag. Notes are
     optional here: left blank, they record what the tick attests (APPROVAL_NOTES)."""
     who = str(data.get("reviewer", "")).strip()
@@ -669,11 +669,11 @@ def act(workspace: Path, path: str, data: dict):
         return crops.accept(workspace, key, {name: data.get(name) for name in names}, who)
     if path == "/api/box":
         box = [float(v) for v in data["box"]]
-        method = f"human, drawn in fugart ui by {who}" if who else "fugart ui"
+        method = f"human, drawn in artkit ui by {who}" if who else "artkit ui"
         if not who:
             raise ValueError("enter your name before saving a box")
         return boxing.propose(
-            workspace, key, box, notes or "Drawn in fugart ui", method, drawn_by="human"
+            workspace, key, box, notes or "Drawn in artkit ui", method, drawn_by="human"
         )
     if path == "/api/review/build":
         return review.build(workspace, key)
@@ -711,7 +711,7 @@ def make_server(workspace: Path, port: int) -> ThreadingHTTPServer:
 def serve(workspace: Path, port: int = 8090, open_browser: bool = True) -> dict:
     server = make_server(workspace, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"fugart ui on {url}  (Ctrl-C to stop)", flush=True)
+    print(f"artkit ui on {url}  (Ctrl-C to stop)", flush=True)
     if open_browser:
         threading.Timer(0.3, webbrowser.open, (url,)).start()
     try:

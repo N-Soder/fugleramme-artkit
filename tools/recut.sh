@@ -3,10 +3,10 @@
 # Cut with vignette.py, finish with upstream's finish.py, hold colour with tone.py, then
 # run qa.py's pre-flight checks (exit 1 on a fault; see lost.jpg and qa.json).
 # --fast reuses vignette.py's cached background field while trying tailoff values. Such a
-# candidate cannot be filed: run once more without --fast before `fugart replace`.
+# candidate cannot be filed: run once more without --fast before `artkit replace`.
 # Runs in upstream's locked environment (.fugart/upstream-env), which has numpy. Outside a
-# fugart workspace, RECUT_PYTHON names another Python with numpy and Pillow.
-# Leaves the scripts in the candidate so `fugart replace` files the recipe with the cut.
+# artkit workspace, RECUT_PYTHON names another Python with numpy and Pillow.
+# Leaves the scripts in the candidate so `artkit replace` files the recipe with the cut.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 py="${RECUT_PYTHON:-$here/../.fugart/upstream-env/bin/python}"

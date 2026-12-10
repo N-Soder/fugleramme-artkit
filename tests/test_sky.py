@@ -2,7 +2,7 @@
 (CUTTING.md rule 22), and the guards that stop it covering drawing.
 
 qa.py needs numpy, which lives in upstream's locked environment, so these run only with
-FUGART_TEST_UPSTREAM set (as tests/test_qa.py does).
+ARTKIT_TEST_UPSTREAM set (as tests/test_qa.py does).
 """
 
 import json
@@ -26,9 +26,9 @@ TWIG = (520, 340, 580, 350)  # faint, joined to the hills, clear of the sky
 
 @pytest.fixture(scope="session")
 def art_python(tmp_path_factory):
-    upstream = os.environ.get("FUGART_TEST_UPSTREAM")
+    upstream = os.environ.get("ARTKIT_TEST_UPSTREAM")
     if not upstream:
-        pytest.skip("set FUGART_TEST_UPSTREAM to run the tools in upstream's environment")
+        pytest.skip("set ARTKIT_TEST_UPSTREAM to run the tools in upstream's environment")
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     env["UV_PROJECT_ENVIRONMENT"] = str(tmp_path_factory.mktemp("art") / "env")
 

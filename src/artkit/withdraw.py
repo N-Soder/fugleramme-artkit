@@ -54,7 +54,7 @@ def plan(db: sqlite3.Connection, root: Path, bird: dict, notes: str) -> dict:
     ).fetchone()
     if pending:
         raise ValueError(
-            f"a {pending['kind']} journal is still pending; rerun fugart {pending['kind']} "
+            f"a {pending['kind']} journal is still pending; rerun artkit {pending['kind']} "
             "to settle it before withdrawing"
         )
     made = journals(db, bird["key"])
@@ -205,13 +205,13 @@ def settle(db: sqlite3.Connection, root: Path, key: str, operation: int, record:
         db.commit()
         raise ValueError(
             f"{seen}; put the checkout back as the withdraw journal records it, "
-            "then rerun fugart withdraw to finish"
+            "then rerun artkit withdraw to finish"
         )
     if seen == "partial":
         write(root, record)
         seen = observe(root, record)
         if seen != "complete":
-            raise ValueError(f"withdrawal did not verify: {seen}; rerun fugart withdraw")
+            raise ValueError(f"withdrawal did not verify: {seen}; rerun artkit withdraw")
     record["outcome"] = seen
     db.execute(
         "UPDATE operations SET state='complete', record_json=?, updated_at=? WHERE id=?",

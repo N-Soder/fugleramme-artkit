@@ -31,7 +31,7 @@ def positive_limit(value: str) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    command = argparse.ArgumentParser(prog="fugart", description=__doc__)
+    command = argparse.ArgumentParser(prog="artkit", description=__doc__)
     command.add_argument("--workspace", type=Path, default=Path.cwd())
     commands = command.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init", help="bind a local workspace to a separate checkout")
@@ -158,7 +158,7 @@ def parser() -> argparse.ArgumentParser:
     crop = commands.add_parser("crop", help="propose, show or start from the crop of a scan")
     crop_commands = crop.add_subparsers(dest="crop_command", required=True)
     crop_propose = crop_commands.add_parser(
-        "propose", help="propose a crop; a person accepts it in fugart ui"
+        "propose", help="propose a crop; a person accepts it in artkit ui"
     )
     crop_propose.add_argument("species")
     crop_propose.add_argument(
@@ -232,7 +232,7 @@ def parser() -> argparse.ArgumentParser:
     interface.add_argument("--port", type=int, default=8090)
     interface.add_argument("--no-browser", action="store_true")
     interface.add_argument("--json", action="store_true")
-    notes = commands.add_parser("feedback", help="open review notes left in fugart ui")
+    notes = commands.add_parser("feedback", help="open review notes left in artkit ui")
     notes.add_argument("species", nargs="?")
     notes.add_argument("--all", action="store_true", help="include resolved notes")
     notes.add_argument("--resolve", metavar="ID", help="close a note, saying what was done")
@@ -389,7 +389,7 @@ def display(command: str, result) -> None:
             f"({result['years']}; {result['gbif_names']} GBIF names)"
         )
         print(
-            f"Wrote {result['checklist']}\nNext: fugart inventory --checklist {result['checklist']}"
+            f"Wrote {result['checklist']}\nNext: artkit inventory --checklist {result['checklist']}"
         )
     elif command in ("inventory", "status"):
         print(
@@ -466,7 +466,7 @@ def main() -> None:
         else:
             display(args.command, result)
     except (ValueError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError) as error:
-        command.exit(1, f"fugart: {error}\n")
+        command.exit(1, f"artkit: {error}\n")
 
 
 if __name__ == "__main__":

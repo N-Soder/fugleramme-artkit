@@ -26,7 +26,7 @@ AVES = 212
 
 
 def fetch_bytes(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "fugleramme-artkit"})
+    request = urllib.request.Request(url, headers={"User-Agent": "artkit"})
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.read()
 

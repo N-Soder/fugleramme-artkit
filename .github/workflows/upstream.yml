@@ -18,4 +18,4 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: mv upstream "$RUNNER_TEMP/fugleramme"
-      - run: FUGART_TEST_UPSTREAM="$RUNNER_TEMP/fugleramme" uv run pytest -q
+      - run: ARTKIT_TEST_UPSTREAM="$RUNNER_TEMP/fugleramme" uv run pytest -q

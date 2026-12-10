@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from conftest import cli
 
-from fugart import checklist
+from artkit import checklist
 
 COUNTRIES = [{"iso2": "AU", "title": "Australia"}, {"iso2": "NZ", "title": "New Zealand"}]
 

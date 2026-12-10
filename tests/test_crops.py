@@ -12,7 +12,7 @@ from test_imports import reviewable
 from test_review import boxed
 from test_sources import record
 
-from fugart import crops, cutout, fetch, review, revisions, store, ui
+from artkit import crops, cutout, fetch, review, revisions, store, ui
 
 assert downloaded and reviewable and imported and boxed
 KEY = "hirundo-neoxena"
@@ -272,7 +272,7 @@ def test_start_writes_a_candidate_from_the_accepted_crop(downloaded):
 def test_crops_are_not_taken_for_artwork_in_the_checkout(boxed):
     workspace, root = boxed
     propose(workspace)
-    from fugart import imports
+    from artkit import imports
 
     with store.connect(workspace) as db:
         imports.accounted_changes(db, root)

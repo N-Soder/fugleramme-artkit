@@ -11,7 +11,7 @@ from test_imports import PLATE, reviewable
 from test_review import boxed
 from test_ui import call, server
 
-from fugart import imports, review, store, ui
+from artkit import imports, review, store, ui
 
 assert imported and reviewable and boxed and server
 

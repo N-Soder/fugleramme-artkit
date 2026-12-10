@@ -1,4 +1,4 @@
-"""fugart note: one line from the agent on the current cut, which never counts as a decision."""
+"""artkit note: one line from the agent on the current cut, which never counts as a decision."""
 
 import json
 import shutil
@@ -14,7 +14,7 @@ from test_revisions import candidate, replace
 from test_source_revision import revise
 from test_ui import call, server
 
-from fugart import review, store, ui
+from artkit import review, store, ui
 
 assert imported and downloaded and reviewable and boxed and candidate and server
 
@@ -62,7 +62,7 @@ def test_a_note_is_one_short_line(reviewable, text):
     workspace, _ = reviewable
     with pytest.raises(ValueError, match="the note"):
         ui.leave_note(workspace, "Welcome Swallow", text)
-    assert note(workspace, "--text", text, ok=False).startswith("fugart: the note")
+    assert note(workspace, "--text", text, ok=False).startswith("artkit: the note")
     assert not (workspace / "work/notes.jsonl").exists()
 
 

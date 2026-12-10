@@ -19,7 +19,7 @@ def test_an_oversized_crop_is_refused_with_the_way_out(art_python, tmp_path):
     result = art_python("vignette.py", tmp_path)
     assert result.returncode != 0
     assert "crop.png is 2401x40" in result.stderr
-    assert "Cutting outside fugart" in result.stderr
+    assert "Cutting outside artkit" in result.stderr
     assert not (tmp_path / "cut.png").exists()
 
 

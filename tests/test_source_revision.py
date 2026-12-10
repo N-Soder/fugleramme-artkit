@@ -14,8 +14,8 @@ from test_imports import bring_in, plates, reviewable
 from test_review import boxed
 from test_sources import approve, record
 
-from fugart import cutout as cuts
-from fugart import fetch, revisions, store, ui
+from artkit import cutout as cuts
+from artkit import fetch, revisions, store, ui
 
 assert imported and reviewable and boxed
 

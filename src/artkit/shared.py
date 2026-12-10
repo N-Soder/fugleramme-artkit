@@ -160,7 +160,7 @@ def _create(
             if variant:
                 if not classic_plates(native):
                     raise ValueError(
-                        f"{key} has no plate yet; select it with fugart batch create instead"
+                        f"{key} has no plate yet; select it with artkit batch create instead"
                     )
                 batch = batch or f"{key}-variant"
             if key in normalized:

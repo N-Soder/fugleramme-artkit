@@ -12,7 +12,7 @@ from PIL import Image
 from test_fetch import Response, png
 from test_shared import accept_crop
 
-from fugart import (
+from artkit import (
     boxing,
     cutout,
     fetch,
@@ -25,7 +25,7 @@ from fugart import (
     ui,
     upstream,
 )
-from fugart.shared_writer import MANIFEST, STYLE
+from artkit.shared_writer import MANIFEST, STYLE
 
 PERCH = "banksia-branch"
 EXISTING = "perches/oak-shoot.webp"
@@ -211,7 +211,7 @@ def test_a_schema_four_workspace_migrates_before_a_perch(perches):
         db.execute("ALTER TABLE species DROP COLUMN kind")
         db.execute("ALTER TABLE species DROP COLUMN region")
         db.execute("UPDATE meta SET value='4' WHERE key='schema_version'")
-    assert "fugart migrate" in select(workspace, ok=False)
+    assert "artkit migrate" in select(workspace, ok=False)
     assert cli(workspace, "status", "--json")["total"] == 4
     result = cli(workspace, "migrate", "--json")
     assert (result["schema_version"], result["changed"]) == (5, True)
