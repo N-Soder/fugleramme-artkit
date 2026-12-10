@@ -130,8 +130,8 @@ unasked.
 
 ## Cutting well
 
-Read [CUTTING.md](CUTTING.md) before your first cut. In short: keep the whole drawn vignette,
-retone the page rather than cutting into it, hold colour to the scan, and choose plates drawn
+Read [CUTTING.md](CUTTING.md) before your first cut. In short: keep the drawn vignette and one
+species per image, remove but never add, retone the page rather than cutting into it, hold colour to the scan, and choose plates drawn
 on white paper where you can. `tools/recut.sh` runs the vignette cutter, upstream's finisher,
 the colour hold and `tools/qa.py`, which fails a cut for the faults upstream has sent back
 before.

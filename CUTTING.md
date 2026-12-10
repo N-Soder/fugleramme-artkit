@@ -16,7 +16,7 @@ rest are gates a person passes. Nothing goes upstream with a failing check or a 
 
 | Rule | Enforced by |
 | --- | --- |
-| 1. Keep the whole vignette | `qa.py` *lost*; full-size scan/cut flip in the review page |
+| 1. Keep the drawn vignette; remove, never add | `qa.py` *lost*; full-size scan/cut flip in the review page |
 | 2. Box holds the whole printed image | `qa.py` *box*; the operator accepts every box on the Crop step of `fugart ui` before cutting; `cutout` and `replace` refuse any other |
 | 3. Never trace from a painted scene | Plate choice (rule 7); `vignette.py` has no trace mode |
 | 4. Retone the page, don't threshold | `vignette.py` is the only cutter; `qa.py` *lost* (pale wash) |
@@ -83,11 +83,27 @@ follow rule 24. Check where each remaining perch ends on the original plate.
 
 ## Rules
 
-1. **Keep the whole drawn vignette.** Every bird, its perch, plants and painted background.
-   Only the page, caption, signatures, plate numbers and sex marks go. This is upstream's rule
-   and the first pass broke it three ways: dropped a painted background, tightened a composition, trimmed
-   foliage. A tidier composition is not a reason. If the operator asks for a trim, say that the
-   maintainer sent trims back on #261 before doing it.
+1. **Keep the drawn vignette; remove, never add.** Keep every bird of the species, its perch
+   or ground, and the drawn scenery: ground, water, hills and rocks. The page, caption,
+   signatures, plate numbers and sex marks go, and so does another species (rule 26).
+   Upstream's [plants, objects and background](https://github.com/arnegiacomo/fugleramme/blob/main/docs/adding-artwork.md#plants-objects-and-background)
+   rule, settled on [#398](https://github.com/arnegiacomo/fugleramme/issues/398) (2026-12-08),
+   allows more than that, all of it removal:
+   - **Plants may be trimmed**, not only to separate species. How much stays depends on the
+     composition and how easily it edits. Keep at least what the bird sits on: a bird cut
+     off its perch looks amputated. Many American plates need it, or the bird renders tiny
+     beside the plants; Gould's Australian plates usually do not.
+   - **A plain sky, tint or wash behind the bird is best removed**, but it is not required.
+     Keep it where removing it would damage the drawing (rule 24 for one with no edge).
+   - **Drawn scenery stays.** Trim it only where it is several times the bird's size, and
+     only so it still looks natural (rules 10 and 20 for the cut ends).
+   - **Add nothing the plate did not have**, and it must still look like the original plate.
+     Repairing damage follows upstream `CONTRIBUTING.md`.
+
+   A trim is a choice about the composition, not a tidy-up. #261 sent back trims that lost
+   subject: a trunk cut to a compact pair-and-nest, an overhead spray, foliage eaten by the
+   threshold. Before trimming plants, say what goes and why (bird too small, plants swamp
+   it), show the person the plate both ways, and disclose the removal in the PR (rule 8).
 
 2. **The crop box holds the whole printed image.** Draw the box on the full scan and look.
    The duck and swan boxes clipped the stump, reeds, bulrush and the water's own soft ends,
@@ -260,8 +276,8 @@ follow rule 24. Check where each remaining perch ends on the original plate.
     and look at the panel again.
 
 24. **A wash with no edge is never outlined by hand.** Some plates have a faint wash of sky
-    behind the birds that fades into the page. Rule 1 says keep painted background, but there
-    is no edge to cut along. On Gilbert's Honeyeater (perth-03) a `protect` oval kept the
+    behind the birds that fades into the page. Upstream would rather it went (rule 1), but
+    there is no edge to cut along. On Gilbert's Honeyeater (perth-03) a `protect` oval kept the
     middle of one: the halo followed the oval, the wash was cut off on the right, paper specks
     inside it stayed, and the panel dithered it into a ragged cloud. Every check passed and it
     was filed, because it looked subdued on paper. Keep such a wash only if all of it fits
@@ -284,6 +300,9 @@ follow rule 24. Check where each remaining perch ends on the original plate.
     On the Barbary Partridge, cutting the ground along the removed bird left a straight
     edge. The fade used the plate’s own ragged ground edge as a mask. Only the existing
     paint faded toward the page. Disclose the removed bird and the fade.
+    A shared plate is a stopgap: upstream lists it as a temporary exception in
+    `tests/test_artwork_duplicates.py` until a single-species plate turns up. The Western
+    and California Gull plate stays shared, and its sky could go (rule 1) but has not yet.
 
 ## Perches
 
