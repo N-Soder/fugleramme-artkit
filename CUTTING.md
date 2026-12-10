@@ -296,6 +296,14 @@ cut of a Curtis banksia (#22), and the rules above still apply.
   print. `drop` each one; they are not part of the plant on the page.
 - Text printed on the back of the page can show through, as it did on TN-1's Curtis plate.
   Raise `t0` and `t1` rather than drawing around it; `20` and `32` cleared it there.
+- A dissection's `drop` takes its whole outline. On the Metrosideros (#432) a drop edge ran
+  a few pixels inside fig. 2's rim, and the corner it left showed beside the stem like a
+  printed "1". Look along every drop edge at full size, on a dark background.
+- Leave the halo room in the crop box. The halo grows about 17 px at 1200 px, so the box needs
+  roughly that much page beyond the drawing at that scale (about 45 px on a 3000 px crop). On
+  the wattle (#432) a box drawn 25 px off the ink cut the halo flat on every side. Where the
+  scan itself ends closer than that, the flat run cannot be cropped away: say so in the PR.
+  The merged banksia and oak have runs of up to about 90 px.
 
 ## How to recut with vignette.py
 

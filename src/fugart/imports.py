@@ -105,7 +105,7 @@ def accounted_changes(
         entries_of(path)[key] = entry
         if row["kind"] != "replace":
             hashes.pop(path, None)
-        if row["kind"] == "replace":
+        if row["kind"] == "replace" and made.get("geometry"):  # a perch has none
             entries_of(made["geometry"])[made["geometry_key"]] = made["geometry_entry"]
             hashes.pop(made["geometry"], None)
     try:
