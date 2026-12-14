@@ -197,7 +197,7 @@ def parser() -> argparse.ArgumentParser:
     bring.add_argument("species")
     bring.add_argument("--json", action="store_true")
     replacement = commands.add_parser(
-        "replace", help="replace a boxed plate with an explicit cut revision"
+        "replace", help="replace a boxed plate or an imported perch with an explicit cut revision"
     )
     replacement.add_argument("species")
     replacement.add_argument("--candidate", type=Path, required=True)
@@ -409,7 +409,11 @@ def display(command: str, result) -> None:
     elif command == "next":
         print(bird_line(result) if result else "No eligible missing birds.")
     elif command in ("batch", "variant", "perch") and "members" in result:
-        print(f"Batch {result['id']} ({len(result['members'])} birds)")
+        count = len(result["members"])
+        noun = "perch" if command == "perch" else "bird"
+        print(
+            f"Batch {result['id']} ({count} {noun}{'' if count == 1 else 'es' if noun == 'perch' else 's'})"
+        )
         for bird in result["members"]:
             suffix = f" [{bird['shared_action']}]" if "shared_action" in bird else ""
             print(bird_line(bird) + suffix)

@@ -233,7 +233,7 @@ pre.body { white-space: pre-wrap; font: 13px/1.55 var(--mono); background: var(-
     <label class="who">Reviewer <input id="who" placeholder="your name" autocomplete="name"></label>
   </header>
   <nav id="nav"></nav>
-  <main id="main"><div class="empty">Pick a bird on the left.</div></main>
+  <main id="main"><div class="empty">Pick a bird or perch on the left.</div></main>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -338,7 +338,7 @@ async function route() {
   state.gate = null;  // no plate on show, so its keys are off
   if (kind === "batch" && id) return renderBatch(id);
   if (kind === "feedback") return renderFeedback();
-  $("#main").innerHTML = `<div class="empty">Pick a bird on the left.</div>`;
+  $("#main").innerHTML = `<div class="empty">Pick a bird or perch on the left.</div>`;
 }
 window.addEventListener("hashchange", () => route().catch((e) => toast(e.message, true)));
 
@@ -445,8 +445,10 @@ function gateSource(el, b) {
   const top = s.approval
     ? decision("ok", `Source approved by ${esc(s.approval.reviewer)}`, approvedBody(s.approval))
     : decision("ask", `Approve source revision ${s.revision}`, approvalForm(
-      `Check the plate is the right species, the scan is the original (not AI-restored), and the licence fits CC BY-SA. The record is below.${b.scan ? "" : ` The scan is fetched after approval; look at the plate on the provider's page: ${link(r.plate_url)}`}`,
-      "I checked the plate, the species and the licence.", "Approve source"));
+      `${b.kind === "perch"
+        ? `Check the plate shows ${esc(b.scientific_name)}, the plant is native to ${esc(b.region || "its region")}, the scan is the original (not AI-restored), and the licence fits CC BY-SA.`
+        : "Check the plate is the right species, the scan is the original (not AI-restored), and the licence fits CC BY-SA."} The record is below.${b.scan ? "" : ` The scan is fetched after approval; look at the plate on the provider's page: ${link(r.plate_url)}`}`,
+      b.kind === "perch" ? "I checked the plate, the plant, its region and the licence." : "I checked the plate, the species and the licence.", "Approve source"));
   // Before the fetch there is no scan to show, so the record takes the full width.
   el.innerHTML = top + (b.scan ? `<div class="panel">
     <div>
@@ -955,20 +957,24 @@ function colourCard(c) {
 
 function gateFinal(el, b) {
   const rv = b.review;
-  const canBuild = ["boxed", "approved"].includes(b.phase) && !b.crop.mismatch;
+  const perch = b.kind === "perch";
+  // A perch has no box, so its review is built straight after the import.
+  const canBuild = (perch ? ["imported", "approved"] : ["boxed", "approved"]).includes(b.phase) && !b.crop.mismatch;
   const layered = rv && rv.files["scan.png"] && rv.files["cut.png"];
   const buildBtn = (label) => canBuild ? `<div class="row"><button class="btn" data-build>${label}</button></div>` : "";
   const top = rv && rv.approved
     ? decision("ok", `Approved for the PR by ${esc(rv.approval.reviewer)}`, approvedBody(rv.approval))
     : rv && rv.valid
       ? decision("ask", "Approve this plate for the PR", approvalForm(
-        "Look at the whole plate full screen, hold Space to flip the scan against the cut, and check the bird box and how it sits on the frame.",
+        perch
+          ? "Look at the whole plate full screen, hold Space to flip the scan against the cut, and check how the perch sits alone on the empty page."
+          : "Look at the whole plate full screen, hold Space to flip the scan against the cut, and check the bird box and how it sits on the frame.",
         "I looked at every part of this plate at full size.", "Approve for the PR"))
       : b.crop.mismatch
-        ? decision("wait", "The accepted crop changed: the bird has to be recut first")
+        ? decision("wait", `The accepted crop changed: the ${perch ? "perch" : "bird"} has to be recut first`)
       : rv
         ? decision("wait", "The review is stale: rebuild it, then approve", `<p>Something it was built from changed since.</p>${buildBtn("Rebuild review")}`)
-        : decision("wait", "No review to approve yet", `<p>${canBuild ? "Build it to see the plate on the frame." : "Box the bird first."}</p>${buildBtn("Build review")}`);
+        : decision("wait", "No review to approve yet", `<p>${canBuild ? "Build it to see the plate on the frame." : perch ? "Import the perch first." : "Box the bird first."}</p>${buildBtn("Build review")}`);
   el.innerHTML = agentNote(b) + cropWarning(b) + top + `<div class="panel ${rv ? "" : "wide"}">
     <div>${layered ? viewerHtml(rv) : ""}${rv && rv.files["preview/panel.png"] ? `
       <div class="previews">
@@ -1007,7 +1013,7 @@ async function afterDecision(b, here, gate) {
   if (location.hash !== here) return renderNav();
   if (!n.approved || !n.batch || (!n.next && gate === "crop")) return route();
   const done = gate === "crop" ? "Crop accepted." : "Approved.";
-  toast(n.next ? `${done} Next bird waiting for you.` : `${done} No other bird in this batch is waiting for you.`);
+  toast(n.next ? `${done} Next plate waiting for you.` : `${done} No other bird in this batch is waiting for you.`);
   location.hash = n.next ? `bird/${encodeURIComponent(n.next)}/${gate}` : `batch/${encodeURIComponent(n.batch)}`;
   $("#main").scrollTop = 0;
 }
@@ -1028,7 +1034,7 @@ async function renderBatch(id) {
     return `<li><span>${esc(name)} · ${esc(a.action)}</span><code>${esc(a.target || "")}</code></li>`;
   }).join("");
   $("#main").innerHTML = `
-    <div class="title"><h1>${esc(id)}</h1><div class="meta">${pr.ready ? `<span class="pill ok">every bird approved</span>` : `<span class="pill warn">waiting on approvals</span>`}</div></div>
+    <div class="title"><h1>${esc(id)}</h1><div class="meta">${pr.ready ? `<span class="pill ok">every plate approved</span>` : `<span class="pill warn">waiting on approvals</span>`}</div></div>
     <div class="panel" style="margin-top:22px">
       <div>
         ${split ? `<div class="card"><h3>Shared plate</h3><ul class="checks">${actions}</ul>
@@ -1038,9 +1044,9 @@ async function renderBatch(id) {
         </div>
       </div>
       <div>
-        <div class="card"><h3>Birds <span class="hint">${members.filter((m) => m.gates.final === "done").length} of ${members.length} approved</span></h3><ul class="checks">${members.map((m) => `<li><a href="#bird/${encodeURIComponent(m.key)}${m.gates.final === "done" ? "/final" : ""}">${esc(m.common_name)}</a><span class="pill ${m.gates.final === "done" ? "ok" : "warn"}">${esc(m.blocked_reason ? `blocked: ${m.blocked_reason}` : m.gates.final === "done" ? m.state : GATES.find(([g]) => m.gates[g] === "current")[1] + " step")}</span></li>`).join("")}</ul></div>
+        <div class="card"><h3>Plates <span class="hint">${members.filter((m) => m.gates.final === "done").length} of ${members.length} approved</span></h3><ul class="checks">${members.map((m) => `<li><a href="#bird/${encodeURIComponent(m.key)}${m.gates.final === "done" ? "/final" : ""}">${esc(m.common_name)}</a><span class="pill ${m.gates.final === "done" ? "ok" : "warn"}">${esc(m.blocked_reason ? `blocked: ${m.blocked_reason}` : m.gates.final === "done" ? m.state : GATES.find(([g]) => m.gates[g] === "current")[1] + " step")}</span></li>`).join("")}</ul></div>
         <div class="card"><h3>Upstream changes</h3><pre class="body" style="max-height:220px">${esc(pr.diff || "(no tracked changes)")}${pr.untracked ? "\n\nNew files:\n" + esc(pr.untracked) : ""}</pre></div>
-        <div class="card"><h3>Opening it</h3><p>Nothing is posted from here. When every bird is approved, tell the agent to branch, commit and open the PR.</p></div>
+        <div class="card"><h3>Opening it</h3><p>Nothing is posted from here. When every plate is approved, tell the agent to branch, commit and open the PR.</p></div>
       </div>
     </div>`;
   const copy = $("#copy");

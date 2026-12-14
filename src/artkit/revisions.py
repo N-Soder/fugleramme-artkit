@@ -1,4 +1,5 @@
-"""Replace a boxed plate explicitly, preserving cuts and recovering partial writes."""
+"""Replace a boxed plate or an imported perch explicitly, preserving cuts and recovering
+partial writes. A perch has no box, so its replacement writes the plate alone."""
 
 import json
 import os
@@ -218,7 +219,8 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
         raise ValueError("replacement cut changed")
     if upstream.run(["git", "rev-parse", "HEAD"], root) != record["upstream_revision"]:
         raise ValueError("upstream HEAD moved during replacement")
-    allowed = {record["plate"], record["geometry"]}
+    perch = record["geometry"] is None
+    allowed = {record["plate"]} if perch else {record["plate"], record["geometry"]}
     if set(upstream.changed_paths(root)) - set(record["changed_before"]) - allowed:
         raise ValueError("unrelated changes during replacement")
     for path, digest in record["changed_before"].items():
@@ -229,30 +231,36 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
         record["plate_sha256"],
     ):
         raise ValueError("plate conflicts with replacement journal")
-    geometry = json.loads((root / record["geometry"]).read_text())
-    if geometry not in (record["geometry_before"], record["geometry_after"]):
-        raise ValueError("geometry conflicts with replacement journal")
+    if not perch:
+        geometry = json.loads((root / record["geometry"]).read_text())
+        if geometry not in (record["geometry_before"], record["geometry_after"]):
+            raise ValueError("geometry conflicts with replacement journal")
     atomic_write(root / record["plate"], (workspace / record["staged_plate"]).read_bytes())
-    atomic_write(
-        root / record["geometry"],
-        json.dumps(record["geometry_after"], indent=1, sort_keys=True).encode() + b"\n",
-    )
+    if not perch:
+        atomic_write(
+            root / record["geometry"],
+            json.dumps(record["geometry_after"], indent=1, sort_keys=True).encode() + b"\n",
+        )
     if sources.sha256(root / record["plate"]) != record["plate_sha256"]:
         raise ValueError("replacement plate verification failed")
-    record["geometry_sha256"] = sources.sha256(root / record["geometry"])
+    if not perch:
+        record["geometry_sha256"] = sources.sha256(root / record["geometry"])
     record["outcome"] = "complete"
     db.execute(
         "UPDATE operations SET state='complete', record_json=?, updated_at=? WHERE id=?",
         (json.dumps(record), datetime.now(UTC).isoformat(), row["id"]),
     )
-    db.execute("UPDATE species SET state='boxed' WHERE key=?", (bird["key"],))
+    phase = "imported" if perch else "boxed"
+    db.execute("UPDATE species SET state=? WHERE key=?", (phase, bird["key"]))
     sources.event(
         db,
         bird["key"],
         "artwork-replaced",
         f"Operation {row['id']}; "
         + (
-            "box carried over unchanged from a manual cut, check or redraw it"
+            "a perch has no box"
+            if perch
+            else "box carried over unchanged from a manual cut, check or redraw it"
             if record.get("box_carried")
             else "box projected from the previous box"
         )
@@ -260,7 +268,7 @@ def resume(db, workspace: Path, root: Path, row: dict) -> dict:
     )
     return {
         "species": bird["key"],
-        "phase": "boxed",
+        "phase": phase,
         "operation": row["id"],
         "cut_revision": record["cut_revision"],
         "geometry_entry": record["geometry_entry"],
@@ -282,12 +290,17 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         ).fetchone()
         if pending:
             return resume(db, workspace, root, dict(pending))
+        perch = bird.get("kind") == "perch"
         if (
             not bird["active"]
             or bird["blocked_reason"]
-            or bird["state"] not in ("boxed", "approved")
+            or bird["state"] not in (("imported", "approved") if perch else ("boxed", "approved"))
         ):
-            raise ValueError("replacement requires an active unblocked boxed bird")
+            raise ValueError(
+                "replacement requires an active unblocked imported perch"
+                if perch
+                else "replacement requires an active unblocked boxed bird"
+            )
         before = review.snapshot(db, workspace, bird)
         baseline = imports.accounted_changes(db, root)
         source = sources.current(db, bird["key"])
@@ -335,7 +348,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
                 "phase": bird["state"],
                 "operation": last["id"],
                 "cut_revision": before["cut_revision"],
-                "geometry_entry": before["geometry_entry"],
+                "geometry_entry": before.get("geometry_entry"),
             }
         revision, folder = cutout.allocate(db, workspace, bird["key"])
         if recrop:
@@ -372,7 +385,7 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             raise ValueError("candidate changed while copying replacement inputs")
         command = prepare(root, workspace, folder)
         staged = folder / "shipped.webp"
-        prepared = candidate / "classic/birds" / f"{bird['key']}.webp"
+        prepared = candidate / "classic" / ("perches" if perch else "birds") / f"{bird['key']}.webp"
         if prepared.exists() and sources.sha256(prepared) != sources.sha256(staged):
             raise ValueError("native preparation differs from the displayed candidate")
         if (
@@ -381,15 +394,18 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
         ):
             raise ValueError("inputs changed during replacement preparation")
         made = last["record"]
-        geometry_path = str(Path(made["manifest"]).with_name("geometry.json"))
-        geometry_before = json.loads((root / geometry_path).read_text())
         with Image.open(staged) as im:
             size = list(im.size)
         # Native trim (including halo) defines the normalization dimensions.
         from . import boxing
 
         trimmed = boxing.measure(root, workspace, str(staged))
-        if manual:
+        geometry_path = geometry_before = geometry_after = entry = drawn_by = None
+        if perch:
+            # The page sizes a perch itself: there is no box to carry and no geometry entry.
+            box_method = "a perch has no box; pending final sign-off"
+            box_disclosure = "A perch has no box; new quality sign-off pending."
+        elif manual:
             # Nothing to project through: the old box is kept as a placeholder and said to be.
             box = list(before["geometry_entry"]["box"])
             drawn_by = "unknown"  # nobody placed it on this plate, whoever drew it on the old one
@@ -417,10 +433,13 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             }[drawn_by]
             box_method = f"reprojected from {previous_box}; human sign-off pending"
             box_disclosure = f"Box reprojected from {previous_box}; new quality sign-off pending."
-        entry = {"box": box, "cut": trimmed}
-        geometry_after = geometry_before | {made["manifest_key"]: entry}
+        if not perch:
+            geometry_path = str(Path(made["manifest"]).with_name("geometry.json"))
+            geometry_before = json.loads((root / geometry_path).read_text())
+            entry = {"box": box, "cut": trimmed}
+            geometry_after = geometry_before | {made["manifest_key"]: entry}
+            shutil.copyfile(root / geometry_path, folder / "previous-geometry.json")
         shutil.copyfile(root / made["plate"], folder / "previous.webp")
-        shutil.copyfile(root / geometry_path, folder / "previous-geometry.json")
         log = {
             "species": bird["key"],
             "revision": revision,
@@ -472,16 +491,16 @@ def replace(workspace: Path, identifier: str, candidate: Path, notes: str) -> di
             plate_sha256=sources.sha256(staged),
             previous_plate_sha256=before["plate_sha256"],
             previous_import_operation=before["import_operation"],
-            previous_box_operation=before["box_operation"],
+            previous_box_operation=before.get("box_operation"),
             changed_before=baseline,
             geometry=geometry_path,
-            geometry_key=made["manifest_key"],
+            geometry_key=None if perch else made["manifest_key"],
             geometry_before=geometry_before,
             geometry_after=geometry_after,
             geometry_entry=entry,
             cut=trimmed,
             box_method=box_method,
-            box_carried=manual,
+            box_carried=manual and not perch,
             box_origin=drawn_by,
             commands=[command],
             notes=notes.strip(),
