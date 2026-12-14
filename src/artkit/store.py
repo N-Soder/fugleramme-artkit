@@ -102,7 +102,7 @@ def db_path(workspace: Path) -> Path:
 def connect(workspace: Path, *, readonly: bool = False):
     path = db_path(workspace)
     if not path.is_file():
-        raise ValueError("workspace is not initialized; run fugart init --upstream PATH")
+        raise ValueError("workspace is not initialized; run artkit init --upstream PATH")
     db = sqlite3.connect(f"{path.as_uri()}?mode={'ro' if readonly else 'rw'}", uri=True)
     db.row_factory = sqlite3.Row
     try:
@@ -156,7 +156,7 @@ def initialize(workspace: Path, root: Path) -> dict:
 @contextmanager
 def mutation_lock(workspace: Path):
     if not db_path(workspace).is_file():
-        raise ValueError("workspace is not initialized; run fugart init --upstream PATH")
+        raise ValueError("workspace is not initialized; run artkit init --upstream PATH")
     with (workspace / ".fugart/mutation.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -170,17 +170,17 @@ def mutation_lock(workspace: Path):
 
 def require_sources(db: sqlite3.Connection) -> None:
     if config(db)["schema_version"] == "1":
-        raise ValueError("source workflow needs schema 2; run fugart migrate (creates a backup)")
+        raise ValueError("source workflow needs schema 2; run artkit migrate (creates a backup)")
 
 
 def require_artifacts(db: sqlite3.Connection) -> None:
     if int(config(db)["schema_version"]) < 3:
-        raise ValueError("cut revisions need schema 3; run fugart migrate (creates a backup)")
+        raise ValueError("cut revisions need schema 3; run artkit migrate (creates a backup)")
 
 
 def require_operations(db: sqlite3.Connection) -> None:
     if int(config(db)["schema_version"]) < 4:
-        raise ValueError("imports need schema 4; run fugart migrate (creates a backup)")
+        raise ValueError("imports need schema 4; run artkit migrate (creates a backup)")
 
 
 def has_perches(db: sqlite3.Connection) -> bool:
@@ -189,7 +189,7 @@ def has_perches(db: sqlite3.Connection) -> bool:
 
 def require_perches(db: sqlite3.Connection) -> None:
     if not has_perches(db):
-        raise ValueError("perches need schema 5; run fugart migrate (creates a backup)")
+        raise ValueError("perches need schema 5; run artkit migrate (creates a backup)")
 
 
 def birds_only(db: sqlite3.Connection, alias: str = "") -> str:
@@ -395,7 +395,7 @@ def find_species(db: sqlite3.Connection, identifier: str) -> dict:
         if query in {name.casefold() for name in names}:
             matches.append(bird)
     if not matches:
-        raise ValueError(f"unknown species: {identifier}; use fugart list")
+        raise ValueError(f"unknown species: {identifier}; use artkit list")
     if len(matches) > 1:
         raise ValueError(f"ambiguous species {identifier}: {', '.join(b['key'] for b in matches)}")
     return matches[0]
@@ -429,7 +429,7 @@ def require_shared_reconciled(db: sqlite3.Connection, key: str | None = None) ->
     if pending:
         record = json.loads(pending[0])
         raise ValueError(
-            f"pending shared plate update; rerun fugart batch apply {record['batch']} "
+            f"pending shared plate update; rerun artkit batch apply {record['batch']} "
             f"--operation {record['prepare_operation']} to reconcile it"
         )
 

@@ -4,8 +4,8 @@ import sqlite3
 import pytest
 from PIL import Image
 
-from fugart import imports, revisions, shared_writer, upstream
-from fugart.shared_writer import DUPLICATES, GEOMETRY, MANIFEST, STYLE
+from artkit import imports, revisions, shared_writer, upstream
+from artkit.shared_writer import DUPLICATES, GEOMETRY, MANIFEST, STYLE
 
 BASE = "birds/turdus-merula.webp"
 SECOND = "birds/turdus-merula-2.webp"

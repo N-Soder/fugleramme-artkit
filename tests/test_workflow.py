@@ -139,9 +139,9 @@ def test_schema_version_is_checked_before_write(initialized, checkout):
 
 
 def test_actual_upstream_inventory(tmp_path):
-    upstream = os.environ.get("FUGART_TEST_UPSTREAM")
+    upstream = os.environ.get("ARTKIT_TEST_UPSTREAM")
     if not upstream:
-        pytest.skip("set FUGART_TEST_UPSTREAM for the explicit real-checkout smoke test")
+        pytest.skip("set ARTKIT_TEST_UPSTREAM for the explicit real-checkout smoke test")
     cli(tmp_path, "init", "--upstream", upstream, "--json")
     path = Path(__file__).resolve().parents[1] / "examples/au-2026-10-05.json"
     result = cli(tmp_path, "inventory", "--checklist", str(path), "--json")

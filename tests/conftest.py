@@ -68,7 +68,7 @@ print("written")
 
 def cli(workspace, *args, ok=True):
     result = subprocess.run(
-        [sys.executable, "-m", "fugart.cli", "--workspace", str(workspace), *args],
+        [sys.executable, "-m", "artkit.cli", "--workspace", str(workspace), *args],
         capture_output=True,
         text=True,
         check=False,

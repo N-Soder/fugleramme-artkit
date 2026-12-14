@@ -5,7 +5,7 @@ from conftest import cli
 from test_boxing import BOX, GEOMETRY, KEY, imported, save
 from test_imports import PLATE, reviewable
 
-from fugart import boxing, review, store
+from artkit import boxing, review, store
 
 # Fixtures are shared with the existing native import/box recovery tests.
 assert imported and reviewable

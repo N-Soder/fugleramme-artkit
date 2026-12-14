@@ -266,7 +266,11 @@ def origin(record: dict) -> str:
     if "box_origin" in record:
         return record["box_origin"]
     method = record.get("box_method")
-    if method is None or method == "fugart ui" or method.startswith("human, drawn in fugart ui"):
+    if (
+        method is None
+        or method in {"artkit ui", "fugart ui"}
+        or method.startswith(("human, drawn in artkit ui", "human, drawn in fugart ui"))
+    ):
         return "human"  # no label: upstream's own editor
     if method == "agent-proposed; human sign-off pending":
         return "agent"
@@ -281,7 +285,7 @@ def propose(
     method: str = "agent-proposed; human sign-off pending",
     drawn_by: str = "agent",
 ) -> dict:
-    """Save a box without the native editor: an agent's proposal, or one drawn in `fugart ui`."""
+    """Save a box without the native editor: an agent's proposal, or one drawn in `artkit ui`."""
     from .revisions import atomic_write
 
     if (

@@ -1,7 +1,7 @@
 """tools/qa.py catches each way a PR #261 plate was sent back, on synthetic plates.
 
 qa.py needs numpy, which lives in upstream's locked environment, so these run only with
-FUGART_TEST_UPSTREAM set (as the real-checkout smoke test does).
+ARTKIT_TEST_UPSTREAM set (as the real-checkout smoke test does).
 """
 
 import json
@@ -21,9 +21,9 @@ LEAF = [460, 360, 540, 430]  # pale wash, brighter than the bird but not page
 
 @pytest.fixture(scope="session")
 def art_python(tmp_path_factory):
-    upstream = os.environ.get("FUGART_TEST_UPSTREAM")
+    upstream = os.environ.get("ARTKIT_TEST_UPSTREAM")
     if not upstream:
-        pytest.skip("set FUGART_TEST_UPSTREAM to run qa.py in upstream's environment")
+        pytest.skip("set ARTKIT_TEST_UPSTREAM to run qa.py in upstream's environment")
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     env["UV_PROJECT_ENVIRONMENT"] = str(tmp_path_factory.mktemp("art") / "env")
 

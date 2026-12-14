@@ -8,7 +8,7 @@ from conftest import checklist, cli
 from PIL import Image
 from test_fetch import Response, png
 
-from fugart import (
+from artkit import (
     boxing,
     crops,
     cutout,
@@ -21,7 +21,7 @@ from fugart import (
     store,
     upstream,
 )
-from fugart.shared_writer import DUPLICATES, GEOMETRY, MANIFEST, STYLE
+from artkit.shared_writer import DUPLICATES, GEOMETRY, MANIFEST, STYLE
 
 ADD = "platycercus-eximius"
 REPLACE = "turdus-merula"
@@ -274,7 +274,7 @@ def test_stale_crop_and_checkout_refuse_apply_without_starting(mixed):
 
 
 def test_interrupted_drop_reconciles_and_detects_clean_reversion(mixed, monkeypatch):
-    from fugart import shared_writer
+    from artkit import shared_writer
 
     workspace, checkout, _, path = mixed
     # Keep both sides of the explicit exception visible in the mutation record.

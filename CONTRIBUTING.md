@@ -15,7 +15,7 @@ The suite is offline. It builds a small stand-in Fugleramme checkout per test (s
 checkout:
 
 ```bash
-FUGART_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
+ARTKIT_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
 ```
 
 ## Before you open a PR
@@ -28,7 +28,7 @@ FUGART_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
 ## What fits
 
 - Fixes, and support for new upstream versions.
-- A new scan provider in `SCAN_HOSTS` (`src/fugart/sources.py`), with a link showing
+- A new scan provider in `SCAN_HOSTS` (`src/artkit/sources.py`), with a link showing
   upstream has accepted plates from it.
 - New `tools/qa.py` checks for faults upstream review has sent back, each with a test.
 - Batch validation and PR preparation (see `docs/design.md`).

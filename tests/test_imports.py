@@ -10,7 +10,7 @@ from test_cutout import PLATE_URL, cutout, phase, upstream_status, write_spec
 from test_fetch import Response, png
 from test_sources import approve, record
 
-from fugart import fetch, imports, store, upstream
+from artkit import fetch, imports, store, upstream
 
 PLATE = "assets/artwork/classic/birds/hirundo-neoxena.webp"
 MANIFEST = "assets/artwork/classic/manifest.json"
@@ -169,7 +169,7 @@ def test_schema_three_workspace_migrates_before_importing(reviewable):
         db.execute("ALTER TABLE species DROP COLUMN kind")
         db.execute("ALTER TABLE species DROP COLUMN region")
         db.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
-    assert "fugart migrate" in bring_in(workspace, ok=False)
+    assert "artkit migrate" in bring_in(workspace, ok=False)
     assert cli(workspace, "show", "Welcome Swallow", "--json")["import"] is None
     result = cli(workspace, "migrate", "--json")
     assert (result["schema_version"], result["changed"]) == (5, True)
@@ -246,7 +246,7 @@ def test_completed_journal_never_excuses_unaccounted_content(reviewable, damage)
 
 
 def test_current_head_revalidation_reuses_cut_and_enables_import(reviewable):
-    from fugart import cutout as cuts
+    from artkit import cutout as cuts
 
     workspace, root = reviewable
     subprocess.run(
@@ -275,7 +275,7 @@ def test_current_head_revalidation_reuses_cut_and_enables_import(reviewable):
 
 
 def test_revalidation_preview_tampering_refuses_import(reviewable):
-    from fugart import cutout as cuts
+    from artkit import cutout as cuts
 
     workspace, root = reviewable
     subprocess.run(

@@ -11,7 +11,7 @@ from PIL import Image
 from test_fetch import Response, png
 from test_sources import approve, record
 
-from fugart import crops, fetch, store
+from artkit import crops, fetch, store
 
 PLATE_URL = "https://archive.org/details/birdsAustraliav2Goul/page/n36"
 
@@ -26,7 +26,7 @@ def downloaded(source_workspace, monkeypatch):
 
 
 def accept_crop(workspace, spec):
-    """What the Crop step of fugart ui records, where the bird can take a crop at all."""
+    """What the Crop step of artkit ui records, where the bird can take a crop at all."""
     with store.connect(workspace, readonly=True) as db:
         shown = crops.show(db, workspace, "Welcome Swallow")
     proposal = shown["proposal"] if shown["open"] else None
@@ -257,7 +257,7 @@ def test_schema_two_workspace_migrates_before_cutting(downloaded):
         db.execute("ALTER TABLE species DROP COLUMN region")
         db.execute("UPDATE meta SET value='2' WHERE key='schema_version'")
     spec = write_spec(workspace, scan)
-    assert "fugart migrate" in cutout(workspace, "--spec", str(spec), ok=False)
+    assert "artkit migrate" in cutout(workspace, "--spec", str(spec), ok=False)
     assert cli(workspace, "show", "Welcome Swallow", "--json")["cutout"] is None
     result = cli(workspace, "migrate", "--json")
     assert (result["schema_version"], result["changed"]) == (5, True)

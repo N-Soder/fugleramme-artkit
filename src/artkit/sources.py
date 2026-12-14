@@ -193,12 +193,12 @@ def cuts_to_supersede(db: sqlite3.Connection, key: str, source_id: int) -> list[
             if row["state"] == "started":
                 raise ValueError(
                     f"a {row['kind']} journal is still pending and may have written into the "
-                    f"checkout; rerun fugart {row['kind']} to settle it before recording a new source"
+                    f"checkout; rerun artkit {row['kind']} to settle it before recording a new source"
                 )
             if row["state"] == "complete":
                 raise ValueError(
                     f"a completed {row['kind']} put this bird's artwork in the checkout; "
-                    "take it out with fugart withdraw before recording a new source"
+                    "take it out with artkit withdraw before recording a new source"
                 )
     if int(store.config(db)["schema_version"]) < 3:
         return []
@@ -233,9 +233,9 @@ def record(workspace: Path, identifier: str, path: Path) -> dict:
             raise ValueError(
                 f"{bird['key']} is at {bird['state']} and its plate is already in the checkout; "
                 "a new source would leave that plate stale. A new source can be recorded only "
-                "up to needs-review: run fugart withdraw to take this bird's import out of the "
+                "up to needs-review: run artkit withdraw to take this bird's import out of the "
                 "checkout and return it to needs-review, or recut a boxed bird from its "
-                "approved scan with fugart replace"
+                "approved scan with artkit replace"
             )
         old = current(db, bird["key"])
         if old and old["fingerprint"] == fingerprint:

@@ -5,7 +5,7 @@ from conftest import cli
 from test_cutout import phase
 from test_imports import MANIFEST, PLATE, bring_in
 
-from fugart import boxing, store
+from artkit import boxing, store
 
 pytest_plugins = ["test_imports"]
 
@@ -202,7 +202,9 @@ def test_agent_box_rejects_invalid_coordinates_before_writes(imported, values):
     "record, expected",
     [
         ({}, "human"),
-        ({"box_method": "human, drawn in fugart ui by Sam the agent"}, "human"),
+        ({"box_method": "human, drawn in artkit ui by Sam the agent"}, "human"),
+        ({"box_method": "fugart ui"}, "human"),
+        ({"box_method": "human, drawn in fugart ui by Sam"}, "human"),
         ({"box_method": "agent-proposed; human sign-off pending"}, "agent"),
         (
             {
@@ -212,7 +214,7 @@ def test_agent_box_rejects_invalid_coordinates_before_writes(imported, values):
             "unknown",
         ),
         ({"box_method": "reprojected previous bird box; human sign-off pending"}, "unknown"),
-        ({"box_method": "human, drawn in fugart ui by Sam", "box_origin": "agent"}, "agent"),
+        ({"box_method": "human, drawn in artkit ui by Sam", "box_origin": "agent"}, "agent"),
     ],
 )
 def test_box_origin_is_a_field_and_never_searched_for_in_the_label(record, expected):

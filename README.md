@@ -1,10 +1,10 @@
-<h1><img src="src/fugart/icon.png" alt="" width="72" align="middle"> <img src="docs/images/logo.svg" alt="fugart: missing plates for Fugleramme" width="350" align="middle"></h1>
+<h1><img src="src/artkit/icon.png" alt="" width="72" align="middle"> <img src="docs/images/logo.svg" alt="artkit: missing plates for Fugleramme" width="350" align="middle"></h1>
 
 Fugleramme is a bird frame. It listens with BirdNET and shows each bird it hears as a
 hand-cut 1800s natural-history plate. Birds without a plate show nothing, and the
 [coverage page](https://arnegiacomo.dev/fugleramme/species/) lists which ones those are.
 
-`fugart` takes a few of them at a time from no art to a reviewed plate in your
+`artkit` takes a few of them at a time from no art to a reviewed plate in your
 [Fugleramme](https://github.com/arnegiacomo/fugleramme) checkout, ready for a PR. Every
 source and licence is kept with its evidence, a person signs off on each source and each
 finished plate, and every cut is kept. Upstream's own tools do the cutting and rendering.
@@ -32,14 +32,9 @@ finished plate, and every cut is kept. Upstream's own tools do the cutting and r
 | `import` | Adds the plate to your checkout. Nothing is committed. |
 | `box` | Sets the bird box. |
 | `review build` / `approve` ✋ | Builds upstream's previews, and a person signs off. |
-| `withdraw` | Takes a provisional import back out of your checkout, for example to switch plates. Refuses if the checkout no longer holds exactly what fugart wrote. |
+| `withdraw` | Takes a provisional import back out of your checkout, for example to switch plates. Refuses if the checkout no longer holds exactly what artkit wrote. |
 
-`fugart ui` shows all of this one bird at a time, with what's waiting on you at the top.
-
-![The source step in fugart ui for the New Holland Honeyeater](docs/images/ui-source-step.jpg)
-
-*The source step for a New Holland Honeyeater from a Western Australia batch: the approval
-at the top, the plate on the left, its source record and evidence on the right.*
+`artkit ui` shows all of this one bird at a time, with what's waiting on you at the top.
 
 ![The scan crop, the vignette cut on the frame's paper, and the same cut on blue](docs/images/cut-stages.jpg)
 
@@ -69,24 +64,24 @@ Tested against Fugleramme v0.28.1 (`2cf70e5`). A weekly CI job checks the curren
 
 ```bash
 git clone https://github.com/arnegiacomo/fugleramme ~/src/fugleramme
-git clone https://github.com/N-Soder/fugleramme-artkit ~/src/fugleramme-artkit
-cd ~/src/fugleramme-artkit
+git clone https://github.com/N-Soder/fugleramme-artkit ~/src/artkit
+cd ~/src/artkit
 uv sync --locked
 
-uv run fugart init --upstream ~/src/fugleramme
-uv run fugart checklist build --country NZ        # any two-letter ISO country code
-uv run fugart inventory --checklist work/checklists/nz-<date>.json
-uv run fugart status
-uv run fugart list --state missing --limit 10
+uv run artkit init --upstream ~/src/fugleramme
+uv run artkit checklist build --country NZ        # any two-letter ISO country code
+uv run artkit inventory --checklist work/checklists/nz-<date>.json
+uv run artkit status
+uv run artkit list --state missing --limit 10
 ```
 
 The first build for New Zealand finds about 167 birds BirdNET can hear, 89 of them with no
 classic plate. Pick a few and start a batch:
 
 ```bash
-uv run fugart batch create nz-01 'Tui' 'New Zealand Fantail' 'Silvereye'
-uv run fugart next --batch nz-01
-uv run fugart ui                                   # http://127.0.0.1:8090/
+uv run artkit batch create nz-01 'Tui' 'New Zealand Fantail' 'Silvereye'
+uv run artkit next --batch nz-01
+uv run artkit ui                                   # http://127.0.0.1:8090/
 ```
 
 Birds can be named by common name, scientific name or BirdNET label. From here,
@@ -111,8 +106,8 @@ The split that works:
 | The agent | You |
 | --- | --- |
 | Finds candidate plates and gathers licence and taxonomy evidence | Approve each source (`source approve` or the UI) |
-| Records sources, fetches scans, writes cut specs, recuts | Look at the cuts in `fugart ui` and send notes back |
-| Runs the QA checks, works through your notes (`fugart feedback`) | Accept the bird box |
+| Records sources, fetches scans, writes cut specs, recuts | Look at the cuts in `artkit ui` and send notes back |
+| Runs the QA checks, works through your notes (`artkit feedback`) | Accept the bird box |
 | Builds the final review | Give final sign-off, then open the PR |
 
 Try prompts like:
@@ -120,7 +115,7 @@ Try prompts like:
 - "Read AGENTS.md. Build a checklist for Ireland, inventory it, and suggest a first batch of
   three common birds with no art that have good public-domain plates."
 - "Research sources for batch ie-01 and record them. Stop when they're ready for me to approve."
-- "Work through the open feedback in `fugart feedback`."
+- "Work through the open feedback in `artkit feedback`."
 
 The tool enforces the important boundaries itself. Approvals need a reviewer name, notes and
 an explicit `--confirm-*` flag. The review page only accepts posts carrying the token from the
@@ -142,13 +137,14 @@ open at a time, and claim the species in an upstream issue first.
 
 ## Your local state
 
-`fugart` keeps everything in the folder you run it from:
+`artkit` keeps everything in the folder you run it from:
 
 - `.fugart/state.sqlite3`: inventory, batches, sources, approvals, the audit trail
 - `work/`: checklists, research, evidence, scans, cut revisions and review pages
 
 Both are ignored by Git and hold the only copy of your history. Back them up, and copy them
-across when you move machines. A fresh clone has the code, not your work.
+across when you move machines. A fresh clone has the code, not your work. The `.fugart/`
+directory retains its original name so existing workspaces continue to work after the rename.
 
 ## Docs
 
@@ -163,7 +159,7 @@ across when you move machines. A fresh clone has the code, not your work.
 ```bash
 uv sync --locked
 uv run pytest -q                                   # offline; stand-in upstream tools
-FUGART_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
+ARTKIT_TEST_UPSTREAM=/absolute/path/to/fugleramme uv run pytest -q
 uv run ruff check && uv run ruff format --check
 uv build
 ```
@@ -173,7 +169,7 @@ uv build
 MIT; see [LICENSE](LICENSE). Scans and plates are not part of this repository and belong to
 their sources. Fugleramme's artwork is CC BY-SA 4.0; see upstream for its terms.
 
-The icon, `src/fugart/icon.png`, is the exception to MIT. It is a tilted, cropped close-up of
+The icon, `src/artkit/icon.png`, is the exception to MIT. It is a tilted, cropped close-up of
 the ruby-throated hummingbird in
 [Fugleramme](https://github.com/arnegiacomo/fugleramme)'s `classic` artwork, laid on a paper
 background. Fugleramme cut it from a Louis Agassiz Fuertes plate in *Birds of New York*

@@ -41,7 +41,7 @@ def accounted_changes(
     if db.execute("SELECT 1 FROM operations WHERE kind='replace' AND state='started'").fetchone():
         raise ValueError("pending replacement must be reconciled first")
     if db.execute("SELECT 1 FROM operations WHERE kind='withdraw' AND state='started'").fetchone():
-        raise ValueError("pending withdrawal must be reconciled first; rerun fugart withdraw")
+        raise ValueError("pending withdrawal must be reconciled first; rerun artkit withdraw")
     if db.execute(
         "SELECT 1 FROM operations WHERE kind='shared-apply' AND state='started'"
     ).fetchone():
@@ -296,7 +296,7 @@ def run(workspace: Path, identifier: str) -> dict:
         store.require_shared_reconciled(db)
         bird = store.find_species(db, identifier)
         if store.shared_action(db, bird["key"]):
-            raise ValueError("shared plate actions are filed together with fugart batch apply")
+            raise ValueError("shared plate actions are filed together with artkit batch apply")
         root = Path(store.config(db)["upstream_path"])
         upstream.validate_checkout(root, workspace)
         if pending := db.execute(PENDING, (bird["key"],)).fetchone():

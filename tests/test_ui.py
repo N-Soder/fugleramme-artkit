@@ -1,4 +1,4 @@
-"""fugart ui: the page's API calls the same gates as the CLI, and nothing else gets in."""
+"""artkit ui: the page's API calls the same gates as the CLI, and nothing else gets in."""
 
 import json
 import os
@@ -17,7 +17,7 @@ from test_boxing import imported
 from test_imports import reviewable
 from test_review import boxed
 
-from fugart import cutout, review, revisions, ui, upstream
+from artkit import cutout, review, revisions, ui, upstream
 
 assert imported and reviewable and boxed
 
@@ -91,7 +91,7 @@ def test_files_are_confined_to_work_and_the_artwork(server):
     (workspace / "work/hello.txt").write_text("hi")
     assert call(base + "/files/work/hello.txt")[0] == 200
     for path in (
-        "/files/.fugart/fugart.sqlite3",
+        "/files/.fugart/artkit.sqlite3",
         "/files/work/../pyproject.toml",
         "/files/upstream/pyproject.toml",
     ):
@@ -223,7 +223,7 @@ def test_a_note_on_the_final_step_maps_viewer_points_to_the_crop(server):
     listed = cli(workspace, "feedback", "--json")
     assert [note.get("mapped_coords") for note in listed] == [left["mapped_coords"], None, None]
     plain = subprocess.run(
-        [sys.executable, "-m", "fugart.cli", "--workspace", str(workspace), "feedback"],
+        [sys.executable, "-m", "artkit.cli", "--workspace", str(workspace), "feedback"],
         capture_output=True,
         text=True,
         check=True,
@@ -309,9 +309,9 @@ def test_viewer_points_land_on_the_crop_pixel_the_canvas_shows(plate):
 
 def test_viewer_points_agree_with_a_review_built_by_upstream(tmp_path):
     """The real finish.py, add_bird.prepare and platereview/build.py, on a marked plate."""
-    checkout = os.environ.get("FUGART_TEST_UPSTREAM")
+    checkout = os.environ.get("ARTKIT_TEST_UPSTREAM")
     if not checkout:
-        pytest.skip("set FUGART_TEST_UPSTREAM to build a review with upstream's tools")
+        pytest.skip("set ARTKIT_TEST_UPSTREAM to build a review with upstream's tools")
     root, workspace = Path(checkout), tmp_path / "companion"
     cut = workspace / "work/cuts/marked/r001"
     cut.mkdir(parents=True)

@@ -393,7 +393,7 @@ def revalidate(workspace: Path, identifier: str) -> dict:
         bird = store.find_species(db, identifier)
         store.require_shared_reconciled(db, bird["key"])
         if store.shared_action(db, bird["key"]):
-            raise ValueError("use fugart batch prepare to validate shared plate cuts")
+            raise ValueError("use artkit batch prepare to validate shared plate cuts")
         if not bird["active"] or bird["blocked_reason"] or bird["state"] != "needs-review":
             raise ValueError("revalidation requires an active unblocked cut at needs-review")
         source, _ = approved_scan(db, workspace, bird)

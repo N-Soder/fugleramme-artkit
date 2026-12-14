@@ -2,7 +2,7 @@
 own texture, and qa.py treats the run as a declared removal (CUTTING.md rule 20).
 
 vignette.py and qa.py need numpy, which lives in upstream's locked environment, so these run
-only with FUGART_TEST_UPSTREAM set (as tests/test_qa.py does).
+only with ARTKIT_TEST_UPSTREAM set (as tests/test_qa.py does).
 """
 
 import json
@@ -27,9 +27,9 @@ PARAMS = {"seeds": [[200, 200]], "balance": list(PAGE)}
 
 @pytest.fixture(scope="session")
 def art_python(tmp_path_factory):
-    upstream = os.environ.get("FUGART_TEST_UPSTREAM")
+    upstream = os.environ.get("ARTKIT_TEST_UPSTREAM")
     if not upstream:
-        pytest.skip("set FUGART_TEST_UPSTREAM to run the tools in upstream's environment")
+        pytest.skip("set ARTKIT_TEST_UPSTREAM to run the tools in upstream's environment")
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     env["UV_PROJECT_ENVIRONMENT"] = str(tmp_path_factory.mktemp("art") / "env")
 
